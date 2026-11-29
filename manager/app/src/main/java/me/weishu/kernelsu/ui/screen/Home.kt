@@ -76,11 +76,9 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -102,9 +100,6 @@ import com.ramcosta.composedestinations.generated.destinations.ModuleScreenDesti
 import com.ramcosta.composedestinations.generated.destinations.SuperUserScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.KernelVersion
 import me.weishu.kernelsu.Natives
@@ -128,18 +123,10 @@ fun HomeScreen(navigator: DestinationsNavigator) {
     val kernelVersion = getKernelVersion()
     val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     val isFloating = remember { prefs.getBoolean("enable_floating_navbar", false) }
-    val dpiScale = 1.0f
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val sysNavBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val floatingPadding = if (isFloating) sysNavBarPadding + 96.dp else 0.dp
-    val systemDensity = LocalDensity.current
-    val customDensity = remember(systemDensity, dpiScale) {
-        Density(
-            density = systemDensity.density * dpiScale,
-            fontScale = systemDensity.fontScale * dpiScale
-        )
-    }
     val bottomBarScrollDown = LocalBottomBarScrollDown.current
     val scrollState = rememberScrollState()
     LaunchedEffect(scrollState.value, scrollState.maxValue) {
@@ -147,10 +134,7 @@ fun HomeScreen(navigator: DestinationsNavigator) {
             bottomBarScrollDown.value = false
         }
     }
-    androidx.compose.runtime.CompositionLocalProvider(
-        LocalDensity provides customDensity
-    ) {
-        Scaffold(
+    Scaffold(
             topBar = { TopBar(scrollBehavior = scrollBehavior) },
             contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         ) { innerPadding ->
@@ -197,26 +181,6 @@ fun HomeScreen(navigator: DestinationsNavigator) {
                         }
                     }
                 )
-                if (ksuVersion == null && getSELinuxStatus() == "Permissive") {
-                    androidx.compose.material3.Button(
-                        onClick = {
-                            context.startService(android.content.Intent(context, me.weishu.kernelsu.magica.MagicaService::class.java))
-                            GlobalScope.launch(Dispatchers.IO) {
-                                delay(30000)
-                                withContext(Dispatchers.Main) {
-                                    android.widget.Toast.makeText(context, R.string.jailbreak_timeout, android.widget.Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        },
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                            containerColor = androidx.compose.material3.MaterialTheme.colorScheme.error,
-                            contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onError
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.home_jailbreak))
-                    }
-                }
                 if (isManager && requireNewKernel) {
                     WarningCard(
                         stringResource(id = R.string.require_kernel_version).format(
@@ -241,7 +205,6 @@ fun HomeScreen(navigator: DestinationsNavigator) {
                 Spacer(modifier = Modifier.height(floatingPadding))
             }
         }
-    }
 }
 
 @Composable
