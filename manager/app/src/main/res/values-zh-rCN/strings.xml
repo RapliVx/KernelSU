@@ -177,6 +177,8 @@
     <string name="group_contains_apps">包含 %1$d 个应用</string>
     <string name="settings_theme">主题</string>
     <string name="settings_theme_summary">选择应用的主题模式。</string>
+    <string name="settings_advanced">高级选项</string>
+    <string name="settings_advanced_summary">内核、SELinux 与调试选项</string>
     <string name="settings_theme_mode_system">跟随系统</string>
     <string name="settings_theme_mode_light">浅色</string>
     <string name="settings_theme_mode_dark">深色</string>
@@ -200,8 +202,6 @@
     <string name="tab_releases">版本</string>
     <string name="tab_info">信息</string>
     <string name="jailbreak_mode">越狱模式</string>
-    <string name="home_jailbreak">越狱</string>
-    <string name="jailbreak_timeout">越狱可能失败，请检查日志</string>
     <string name="jailbreak_reboot_warning">当前处于越狱模式，重启后将失去 Root 权限，开机后需要重新越狱。确定要重启吗？</string>
     <string name="recently_installed">最近安装</string>
     <string name="jailbreak_flash_warning">当前处于**越狱模式**。在**未解锁 Bootloader** 的设备上刷写分区会破坏 AVB（Android 验证启动），可能导致设备**无法开机**。\n\n请确保 Bootloader 已解锁后再继续操作！</string>
@@ -217,8 +217,6 @@
     <string name="module_shortcut_permission_tip_oppo">请在 OPPO 设置中为本应用启用「创建桌面快捷方式」权限</string>
     <string name="module_shortcut_permission_tip_default">若创建快捷方式失败，请在系统设置中为本应用启用桌面快捷方式权限</string>
     <string name="show_only_primary_user_apps">只显示主用户应用</string>
-    <string name="settings_auto_jailbreak">自动越狱</string>
-    <string name="settings_auto_jailbreak_summary">开机检测到 Permissive SELinux 时自动使用 Magica 提权。需要授予本应用自启动权限！</string>
     <string name="settings_soft_reboot">使用软重启代替重启</string>
     <string name="settings_soft_reboot_summary">安装、更新或开关模块时使用软重启代替完整重启</string>
     <string name="module_shortcut_copy_scheme">复制 URL Scheme</string>
