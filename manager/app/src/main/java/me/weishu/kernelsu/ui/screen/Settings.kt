@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Adb
@@ -31,8 +30,10 @@ import androidx.compose.material.icons.filled.ContactPage
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeveloperMode
-import androidx.compose.material.icons.filled.EnhancedEncryption
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Fence
 import androidx.compose.material.icons.filled.FolderDelete
 import androidx.compose.material.icons.filled.Palette
@@ -57,10 +58,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -73,13 +72,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
@@ -162,18 +159,7 @@ fun SettingScreen(navigator: DestinationsNavigator) {
         }
     }
     
-    val dpiScale = 1.0f
-
-    val systemDensity = LocalDensity.current
-    val customDensity = remember(systemDensity, dpiScale) {
-        Density(
-            density = systemDensity.density * dpiScale,
-            fontScale = systemDensity.fontScale * dpiScale
-        )
-    }
-
-    CompositionLocalProvider(LocalDensity provides customDensity) {
-        val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
         val snackBarHost = LocalSnackbarHost.current
         val bottomBarScrollDown = LocalBottomBarScrollDown.current
         val scrollState = rememberScrollState()
@@ -249,23 +235,6 @@ fun SettingScreen(navigator: DestinationsNavigator) {
                     ExpressiveList(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         content = listOf(
-//                        {
-//                            var checkUpdate by rememberSaveable {
-//                                mutableStateOf(
-//                                    prefs.getBoolean("check_update", true)
-//                                )
-//                            }
-//                            ExpressiveSwitchItem(
-//                                icon = Icons.Filled.Update,
-//                                title = stringResource(id = R.string.settings_check_update),
-//                                summary = stringResource(id = R.string.settings_check_update_summary),
-//                                checked = checkUpdate,
-//                                onCheckedChange = { bool ->
-//                                    prefs.edit { putBoolean("check_update", bool)z }
-//                                    checkUpdate = bool
-//                                }
-//                            )
-//                        },
                             {
                                 var checkModuleUpdate by rememberSaveable {
                                     mutableStateOf(prefs.getBoolean("module_check_update", true))
@@ -417,6 +386,55 @@ fun SettingScreen(navigator: DestinationsNavigator) {
                 }
 
                 KsuIsValid {
+                    val umountTitle = stringResource(id = R.string.settings_umount_modules_default)
+                    val umountSummary = stringResource(id = R.string.settings_umount_modules_default_summary)
+                    ExpressiveList(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        content = listOf {
+                            var umountChecked by rememberSaveable {
+                                mutableStateOf(Natives.isDefaultUmountModules())
+                            }
+                            ExpressiveSwitchItem(
+                                icon = Icons.Filled.FolderDelete,
+                                title = umountTitle,
+                                summary = umountSummary,
+                                checked = umountChecked,
+                                onCheckedChange = {
+                                    if (Natives.setDefaultUmountModules(it)) {
+                                        umountChecked = it
+                                    }
+                                }
+                            )
+                        }
+                    )
+                }
+
+                var showAdvanced by rememberSaveable { mutableStateOf(false) }
+                ExpressiveList(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    content = listOf {
+                        ExpressiveListItem(
+                            onClick = { showAdvanced = !showAdvanced },
+                            headlineContent = { Text(stringResource(R.string.settings_advanced)) },
+                            supportingContent = { Text(stringResource(R.string.settings_advanced_summary)) },
+                            leadingContent = {
+                                Icon(
+                                    Icons.Filled.Settings,
+                                    stringResource(R.string.settings_advanced)
+                                )
+                            },
+                            trailingContent = {
+                                Icon(
+                                    if (showAdvanced) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                    null
+                                )
+                            }
+                        )
+                    }
+                )
+
+                if (showAdvanced) {
+                KsuIsValid {
                     val modeItems = remember {
                         listOf(
                             context.getString(R.string.settings_mode_default),
@@ -426,10 +444,7 @@ fun SettingScreen(navigator: DestinationsNavigator) {
                     }
 
                     val selinuxHideState by SelinuxHideManager.selinuxHideState.collectAsState()
-                    val avcSpoofStatus by produceState(initialValue = "") {
-                        value = getFeatureStatus("avc_spoof")
-                    }
-                    
+
                     val adbRootStatus by me.weishu.kernelsu.ui.util.AdbRootManager.adbRootStatus.collectAsState()
                     val adbRootState by me.weishu.kernelsu.ui.util.AdbRootManager.adbRootState.collectAsState()
                     
@@ -573,51 +588,6 @@ fun SettingScreen(navigator: DestinationsNavigator) {
                             )
                         }
 
-                        if (avcSpoofStatus == "supported") {
-                            add {
-                                val currentAvcSpoofEnabled = remember { Natives.isAvcSpoofEnabled() }
-                                var avcSpoofMode by rememberSaveable { mutableIntStateOf(if (!currentAvcSpoofEnabled) 1 else 0) }
-                                val avcSpoofPersistValue by produceState(initialValue = null as Long?) {
-                                    value = getFeaturePersistValue("avc_spoof")
-                                }
-                                LaunchedEffect(avcSpoofPersistValue) {
-                                    avcSpoofPersistValue?.let { v ->
-                                        avcSpoofMode = if (v == 0L) 2 else if (!currentAvcSpoofEnabled) 1 else 0
-                                    }
-                                }
-                                val avcSpoofSummary = stringResource(id = R.string.settings_disable_avc_spoof_summary)
-                                ExpressiveDropdownItem(
-                                    icon = Icons.AutoMirrored.Filled.Article,
-                                    title = stringResource(id = R.string.settings_disable_avc_spoof),
-                                    summary = avcSpoofSummary,
-                                    items = modeItems,
-                                    enabled = true,
-                                    selectedIndex = avcSpoofMode,
-                                    onItemSelected = { index ->
-                                        when (index) {
-                                            0 -> if (Natives.setAvcSpoofEnabled(true)) {
-                                                execKsud("feature save", true)
-                                                prefs.edit { putInt("avc_spoof_mode", 0) }
-                                                avcSpoofMode = 0
-                                            }
-                                            1 -> if (Natives.setAvcSpoofEnabled(true)) {
-                                                execKsud("feature save", true)
-                                                if (Natives.setAvcSpoofEnabled(false)) {
-                                                    prefs.edit { putInt("avc_spoof_mode", 1) }
-                                                    avcSpoofMode = 1
-                                                }
-                                            }
-                                            2 -> if (Natives.setAvcSpoofEnabled(false)) {
-                                                execKsud("feature save", true)
-                                                prefs.edit { putInt("avc_spoof_mode", 2) }
-                                                avcSpoofMode = 2
-                                            }
-                                        }
-                                    }
-                                )
-                            }
-                        }
-
                         if (selinuxHideState != null) {
                             add {
                                 val isProcessing by SelinuxHideManager.isProcessing.collectAsState()
@@ -750,30 +720,12 @@ fun SettingScreen(navigator: DestinationsNavigator) {
                 }
 
                 KsuIsValid {
-                    val umountTitle = stringResource(id = R.string.settings_umount_modules_default)
-                    val umountSummary = stringResource(id = R.string.settings_umount_modules_default_summary)
                     val webDebugTitle = stringResource(id = R.string.enable_web_debugging)
                     val webDebugSummary = stringResource(id = R.string.enable_web_debugging_summary)
 
                     ExpressiveList(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         content = listOf(
-                            {
-                                var umountChecked by rememberSaveable {
-                                    mutableStateOf(Natives.isDefaultUmountModules())
-                                }
-                                ExpressiveSwitchItem(
-                                    icon = Icons.Filled.FolderDelete,
-                                    title = umountTitle,
-                                    summary = umountSummary,
-                                    checked = umountChecked,
-                                    onCheckedChange = {
-                                        if (Natives.setDefaultUmountModules(it)) {
-                                            umountChecked = it
-                                        }
-                                    }
-                                )
-                            },
                             {
                                 var enableWebDebugging by rememberSaveable {
                                     mutableStateOf(
@@ -788,26 +740,6 @@ fun SettingScreen(navigator: DestinationsNavigator) {
                                     onCheckedChange = {
                                         prefs.edit { putBoolean("enable_web_debugging", it) }
                                         enableWebDebugging = it
-                                    }
-                                )
-                            },
-                            {
-                                var autoJailbreak by rememberSaveable { mutableStateOf(prefs.getBoolean("auto_jailbreak", false)) }
-                                ExpressiveSwitchItem(
-                                    icon = Icons.Filled.Security,
-                                    title = stringResource(id = R.string.settings_auto_jailbreak),
-                                    summary = stringResource(id = R.string.settings_auto_jailbreak_summary),
-                                    checked = autoJailbreak,
-                                    onCheckedChange = {
-                                        autoJailbreak = it
-                                        prefs.edit().putBoolean("auto_jailbreak", it).apply()
-                                        try {
-                                            val component = android.content.ComponentName(context, me.weishu.kernelsu.magica.BootCompletedReceiver::class.java)
-                                            val state = if (it) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                                            context.packageManager.setComponentEnabledSetting(component, state, android.content.pm.PackageManager.DONT_KILL_APP)
-                                        } catch (e: Exception) {
-                                            android.util.Log.e("Settings", "Failed to toggle Auto Jailbreak", e)
-                                        }
                                     }
                                 )
                             }
@@ -830,8 +762,7 @@ fun SettingScreen(navigator: DestinationsNavigator) {
                         )
                     )
                 }
-
-
+                }
 
                 var showBottomsheet by remember { mutableStateOf(false) }
                 val sendLogTitle = stringResource(id = R.string.send_log)
@@ -966,7 +897,6 @@ fun SettingScreen(navigator: DestinationsNavigator) {
                 }
             }
         }
-    }
 }
 
 enum class UninstallType(val title: Int, val message: Int, val icon: ImageVector) {
