@@ -12,7 +12,7 @@ $(info -- KDIR: $(KDIR))
 $(info -- MDIR: $(MDIR))
 
 # compliant to last upstream kernel change as of 6b5f55b
-CFLAGS_ksu.o += -DKSU_VERSION=32728
+CFLAGS_ksu.o += -DKSU_VERSION=32730
 
 KSU_PACKAGE_NAME := com.rapli.mambosu
 KSU_EXPECTED_SIZE := 0x316
