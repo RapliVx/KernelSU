@@ -105,7 +105,6 @@ fun InstallScreen(navigator: DestinationsNavigator) {
     var lkmSelection by remember {
         mutableStateOf<LkmSelection>(LkmSelection.KmiNone)
     }
-    var lkmVariant by remember { mutableIntStateOf(0) }
 
     var partitionSelectionIndex by remember { mutableIntStateOf(0) }
     var partitionsState by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -143,7 +142,7 @@ fun InstallScreen(navigator: DestinationsNavigator) {
 
     val selectKmiDialog = rememberSelectKmiDialog { kmi ->
         kmi?.let {
-            lkmSelection = if (lkmVariant == 1) LkmSelection.KmiStringXX(it) else LkmSelection.KmiString(it)
+            lkmSelection = LkmSelection.KmiString(it)
             onInstall()
         }
     }
@@ -160,7 +159,7 @@ fun InstallScreen(navigator: DestinationsNavigator) {
                     selectKmiDialog.show()
                 } else {
                     if (lkmSelection == LkmSelection.KmiNone && currentKmi.isNotBlank()) {
-                        lkmSelection = if (lkmVariant == 1) LkmSelection.KmiStringXX(currentKmi) else LkmSelection.KmiString(currentKmi)
+                        lkmSelection = LkmSelection.KmiString(currentKmi)
                     }
                     onInstall()
                 }
@@ -240,7 +239,6 @@ fun InstallScreen(navigator: DestinationsNavigator) {
                 }
                 val defaultIndex = partitions.indexOf(defaultPartition).takeIf { it >= 0 } ?: 0
                 if (!hasCustomSelected) partitionSelectionIndex = defaultIndex
-                var showLkmDialog by remember { mutableStateOf(false) }
                 val showOptions = installMethod != null && installMethod !is InstallMethod.AnyKernel
                 AnimatedVisibility(
                     visible = showOptions,
@@ -290,71 +288,22 @@ fun InstallScreen(navigator: DestinationsNavigator) {
                             content = listOf {
                                 ExpressiveListItem(
                                     leadingContent = { Icon(Icons.AutoMirrored.Filled.DriveFileMove, null) },
-                                    headlineContent = { Text(stringResource(id = R.string.lkm_variant_title)) },
+                                    headlineContent = { Text(stringResource(id = R.string.custom_kernel_module)) },
                                     supportingContent = {
-                                        (lkmSelection as? LkmSelection.LkmUri)?.let {
-                                            Text(stringResource(id = R.string.selected_lkm, it.uri.lastPathSegment ?: "(file)"))
-                                        }
+                                        val selectedLkm = (lkmSelection as? LkmSelection.LkmUri)?.uri?.lastPathSegment
+                                        Text(
+                                            selectedLkm?.let { stringResource(R.string.selected_lkm, it) }
+                                                ?: stringResource(R.string.custom_kernel_module_summary)
+                                        )
                                     },
                                     trailingContent = {
-                                        val text = when {
-                                            lkmVariant == 0 -> stringResource(id = R.string.lkm_variant_standard)
-                                            lkmVariant == 1 -> stringResource(id = R.string.lkm_variant_xxksu)
-                                            lkmVariant == 2 -> stringResource(id = R.string.lkm_variant_custom)
-                                            else -> stringResource(id = R.string.lkm_variant_none)
-                                        }
-                                        Text(text, color = MaterialTheme.colorScheme.primary)
+                                        Text(stringResource(R.string.choose_file), color = MaterialTheme.colorScheme.primary)
                                     },
-                                    onClick = { showLkmDialog = true }
+                                    onClick = { onLkmUpload() }
                                 )
                             }
                         )
                     }
-                }
-
-                if (showLkmDialog) {
-                    AlertDialog(
-                        onDismissRequest = { showLkmDialog = false },
-                        icon = { Icon(Icons.AutoMirrored.Filled.DriveFileMove, null) },
-                        title = { Text(stringResource(id = R.string.lkm_variant_title)) },
-                        text = {
-                            Column {
-                                ExpressiveRadioItem(
-                                    title = stringResource(id = R.string.lkm_variant_standard),
-                                    selected = lkmVariant == 0,
-                                    onClick = {
-                                        lkmVariant = 0
-                                        lkmSelection = LkmSelection.KmiNone
-                                        showLkmDialog = false
-                                    }
-                                )
-                                ExpressiveRadioItem(
-                                    title = stringResource(id = R.string.lkm_variant_xxksu),
-                                    selected = lkmVariant == 1,
-                                    onClick = {
-                                        lkmVariant = 1
-                                        lkmSelection = LkmSelection.KmiNone
-                                        showLkmDialog = false
-                                    }
-                                )
-                                ExpressiveRadioItem(
-                                    title = stringResource(id = R.string.lkm_variant_custom),
-                                    selected = lkmVariant == 2,
-                                    onClick = {
-                                        lkmVariant = 2
-                                        onLkmUpload()
-                                        showLkmDialog = false
-                                    }
-                                )
-                            }
-                        },
-                        confirmButton = {},
-                        dismissButton = {
-                            TextButton(onClick = { showLkmDialog = false }) {
-                                Text(stringResource(android.R.string.cancel))
-                            }
-                        }
-                    )
                 }
                 Button(
                     modifier = Modifier

@@ -95,14 +95,16 @@ fun flashModulesSequentially(
     onStdout: (String) -> Unit,
     onStderr: (String) -> Unit
 ): FlashResult {
+    var rebootRequired = false
     for (uri in uris) {
         flashModule(uri, onStdout, onStderr).apply {
             if (code != 0) {
-                return FlashResult(code, err, showReboot)
+                return FlashResult(code, err, rebootRequired || showReboot)
             }
+            rebootRequired = rebootRequired || showReboot
         }
     }
-    return FlashResult(0, "", true)
+    return FlashResult(0, "", rebootRequired)
 }
 
 private const val JAILBREAK_WARNING_COUNTDOWN = 10

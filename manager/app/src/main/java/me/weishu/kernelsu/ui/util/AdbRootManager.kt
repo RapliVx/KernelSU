@@ -27,7 +27,8 @@ object AdbRootManager {
             val statusStr = ShellUtils.fastCmd(shell, "${getKsuDaemonPath()} feature check adb_root").trim()
             _adbRootStatus.value = statusStr
             
-            val getConfigOut = ShellUtils.fastCmd(shell, "${getKsuDaemonPath()} feature get --config adb_root").trim()
+            val featureArgs = if (statusStr == "forced") "adb_root" else "--config adb_root"
+            val getConfigOut = ShellUtils.fastCmd(shell, "${getKsuDaemonPath()} feature get $featureArgs").trim()
             val isEnabled = getConfigOut.contains("Status: enabled")
             _adbRootState.value = isEnabled
         }

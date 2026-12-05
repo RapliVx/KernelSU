@@ -457,6 +457,7 @@ fun SettingScreen(navigator: DestinationsNavigator) {
                                 val adbRootSummary = when (adbRootStatus) {
                                     "unsupported" -> stringResource(id = R.string.feature_status_unsupported_summary)
                                     "managed" -> stringResource(id = R.string.feature_status_managed_summary)
+                                    "forced" -> stringResource(id = R.string.feature_status_forced_summary)
                                     else -> stringResource(id = R.string.settings_adb_root_summary)
                                 }
                                 val isProcessing by me.weishu.kernelsu.ui.util.AdbRootManager.isProcessing.collectAsState()
@@ -490,6 +491,7 @@ fun SettingScreen(navigator: DestinationsNavigator) {
                             val suSummary = when (suStatus) {
                                 "unsupported" -> stringResource(id = R.string.feature_status_unsupported_summary)
                                 "managed" -> stringResource(id = R.string.feature_status_managed_summary)
+                                "forced" -> stringResource(id = R.string.feature_status_forced_summary)
                                 else -> stringResource(id = R.string.settings_disable_su_summary)
                             }
                             ExpressiveDropdownItem(
@@ -524,6 +526,46 @@ fun SettingScreen(navigator: DestinationsNavigator) {
                         }
 
                         add {
+                            val shellSuStatus by produceState(initialValue = "") {
+                                value = getFeatureStatus("shell_su_adb_only")
+                            }
+                            val shellSuValue by produceState(initialValue = null as Long?) {
+                                value = getFeatureValue("shell_su_adb_only")
+                            }
+                            val shellSuPersistValue by produceState(initialValue = null as Long?) {
+                                value = getFeaturePersistValue("shell_su_adb_only")
+                            }
+                            var shellSuEnabled by rememberSaveable { mutableStateOf(false) }
+                            LaunchedEffect(shellSuStatus, shellSuValue, shellSuPersistValue) {
+                                val value = if (shellSuStatus == "forced") {
+                                    shellSuValue
+                                } else {
+                                    shellSuPersistValue ?: shellSuValue
+                                }
+                                value?.let { shellSuEnabled = it != 0L }
+                            }
+                            val summary = when (shellSuStatus) {
+                                "unsupported" -> stringResource(R.string.feature_status_unsupported_summary)
+                                "managed" -> stringResource(R.string.feature_status_managed_summary)
+                                "forced" -> stringResource(R.string.feature_status_forced_summary)
+                                else -> stringResource(R.string.settings_shell_su_adb_only_summary)
+                            }
+                            ExpressiveSwitchItem(
+                                icon = Icons.Filled.Adb,
+                                title = stringResource(R.string.settings_shell_su_adb_only),
+                                summary = summary,
+                                checked = shellSuEnabled,
+                                enabled = shellSuStatus == "supported",
+                                onCheckedChange = { enabled ->
+                                    if (execKsud("feature set shell_su_adb_only ${if (enabled) 1 else 0}", true)) {
+                                        execKsud("feature save", true)
+                                        shellSuEnabled = enabled
+                                    }
+                                }
+                            )
+                        }
+
+                        add {
                             val currentUmountEnabled = remember { Natives.isKernelUmountEnabled() }
                             var kernelUmountMode by rememberSaveable { mutableIntStateOf(if (!currentUmountEnabled) 1 else 0) }
                             val umountPersistValue by produceState(initialValue = null as Long?) {
@@ -540,6 +582,7 @@ fun SettingScreen(navigator: DestinationsNavigator) {
                             val umountSummary = when (umountStatus) {
                                 "unsupported" -> stringResource(id = R.string.feature_status_unsupported_summary)
                                 "managed" -> stringResource(id = R.string.feature_status_managed_summary)
+                                "forced" -> stringResource(id = R.string.feature_status_forced_summary)
                                 else -> stringResource(id = R.string.settings_disable_kernel_umount_summary)
                             }
                             ExpressiveDropdownItem(
@@ -573,25 +616,33 @@ fun SettingScreen(navigator: DestinationsNavigator) {
                             )
                         }
 
-                        if (avcSpoofStatus == "supported") {
+                        if (avcSpoofStatus == "supported" || avcSpoofStatus == "forced") {
                             add {
                                 val currentAvcSpoofEnabled = remember { Natives.isAvcSpoofEnabled() }
                                 var avcSpoofMode by rememberSaveable { mutableIntStateOf(if (!currentAvcSpoofEnabled) 1 else 0) }
                                 val avcSpoofPersistValue by produceState(initialValue = null as Long?) {
                                     value = getFeaturePersistValue("avc_spoof")
                                 }
-                                LaunchedEffect(avcSpoofPersistValue) {
-                                    avcSpoofPersistValue?.let { v ->
-                                        avcSpoofMode = if (v == 0L) 2 else if (!currentAvcSpoofEnabled) 1 else 0
+                                LaunchedEffect(avcSpoofStatus, avcSpoofPersistValue) {
+                                    if (avcSpoofStatus == "forced") {
+                                        avcSpoofMode = if (currentAvcSpoofEnabled) 0 else 2
+                                    } else {
+                                        avcSpoofPersistValue?.let { v ->
+                                            avcSpoofMode = if (v == 0L) 2 else if (!currentAvcSpoofEnabled) 1 else 0
+                                        }
                                     }
                                 }
-                                val avcSpoofSummary = stringResource(id = R.string.settings_disable_avc_spoof_summary)
+                                val avcSpoofSummary = if (avcSpoofStatus == "forced") {
+                                    stringResource(R.string.feature_status_forced_summary)
+                                } else {
+                                    stringResource(id = R.string.settings_disable_avc_spoof_summary)
+                                }
                                 ExpressiveDropdownItem(
                                     icon = Icons.AutoMirrored.Filled.Article,
                                     title = stringResource(id = R.string.settings_disable_avc_spoof),
                                     summary = avcSpoofSummary,
                                     items = modeItems,
-                                    enabled = true,
+                                    enabled = avcSpoofStatus == "supported",
                                     selectedIndex = avcSpoofMode,
                                     onItemSelected = { index ->
                                         when (index) {
