@@ -3,7 +3,7 @@ name: Publish NPM package
 on:
   push:
     branches:
-      - main
+      - master
     paths:
       - 'js/package.json'
   pull_request:
