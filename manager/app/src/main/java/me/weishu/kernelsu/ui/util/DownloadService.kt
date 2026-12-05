@@ -184,7 +184,7 @@ class DownloadService : Service() {
                     val published = call.execute()
                         .use { resp ->
                         if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-                        val body = resp.body
+                        val body = resp.body ?: throw IOException("Empty response body")
                         val total = body.contentLength()
 
                         ensureActive()
@@ -310,9 +310,10 @@ class DownloadService : Service() {
         ensureActive()
         val file = call.execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+            val body = resp.body ?: throw IOException("Empty response body")
             val progress = ProgressReporter(id, fileName, expected.size)
             RegistryDownloadStore.download(
-                input = resp.body.byteStream(),
+                input = body.byteStream(),
                 root = root,
                 expected = expected,
                 fileName = fileName,

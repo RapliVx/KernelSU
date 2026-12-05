@@ -124,6 +124,7 @@ import me.weishu.kernelsu.ui.LocalBottomBarScrollDown
 import me.weishu.kernelsu.ui.util.LocalSnackbarHost
 import me.weishu.kernelsu.ui.util.getBugreportFile
 import me.weishu.kernelsu.ui.util.getFeaturePersistValue
+import me.weishu.kernelsu.ui.util.getFeatureValue
 import me.weishu.kernelsu.ui.util.SELinuxMode
 import me.weishu.kernelsu.ui.util.getSELinuxModeRaw
 import me.weishu.kernelsu.ui.util.setSELinuxMode

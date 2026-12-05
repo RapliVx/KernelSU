@@ -63,7 +63,7 @@ class ModuleRepoRepositoryImpl : ModuleRepoRepository {
                 .build()
             ksuApp.okhttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw IOException("HTTP ${response.code} for $url")
-                val body = response.body
+                val body = response.body ?: throw IOException("Empty response body for $url")
                 if (body.contentLength() > MAX_DOCUMENT_BYTES) throw IOException("Document too large: $url")
                 val source = body.source()
                 if (source.request(MAX_DOCUMENT_BYTES + 1)) throw IOException("Document too large: $url")

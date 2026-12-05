@@ -197,8 +197,13 @@ fun ScriptRunScreen(navigator: DestinationsNavigator, arg: ScriptRunArg) {
                         val time = remember(lastRun.time) {
                             SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(lastRun.time))
                         }
+                        val versionCode = lastRun.versionCode
                         Text(
-                            stringResource(R.string.script_last_run_version, time, lastRun.versionCode, lastRun.exitCode),
+                            if (versionCode != null) {
+                                stringResource(R.string.script_last_run_version, time, versionCode, lastRun.exitCode)
+                            } else {
+                                stringResource(R.string.script_last_run, time, lastRun.exitCode)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                         )
                     } ?: Text(stringResource(R.string.script_never_run), style = MaterialTheme.typography.bodySmall)

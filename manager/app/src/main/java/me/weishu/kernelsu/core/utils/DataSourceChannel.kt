@@ -129,7 +129,12 @@ class DataSourceChannel private constructor(
             response.close()
             throw IOException("Unexpected response code ${response.code}")
         }
-        return response.body.byteStream()
+        val body = response.body
+        if (body == null) {
+            response.close()
+            throw IOException("Empty response body")
+        }
+        return body.byteStream()
     }
 
     private fun handleLargeRead(dst: ByteBuffer, position: Long): Int {
