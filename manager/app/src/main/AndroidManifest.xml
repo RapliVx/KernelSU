@@ -119,7 +119,11 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/filepaths" />
         </provider>
-            <service
+        <service
+            android:name=".ui.util.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
             android:name=".magica.MagicaService"
             android:directBootAware="true"
             android:exported="false"

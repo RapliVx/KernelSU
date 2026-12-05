@@ -1,15 +1,12 @@
 package me.weishu.kernelsu.ui.util
 
 import android.annotation.SuppressLint
-import android.app.DownloadManager
+import android.app.DownloadManager as SystemDownloadManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
-import android.os.Environment
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.core.content.ContextCompat
@@ -23,7 +20,6 @@ import me.weishu.kernelsu.ui.util.isNetworkAvailable
 import me.weishu.kernelsu.ui.util.module.LatestVersionInfo
 import okhttp3.Request
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 
 /**
@@ -35,43 +31,37 @@ fun download(
     fileName: String,
     onDownloaded: (Uri) -> Unit = {},
     onDownloading: () -> Unit = {},
-    onProgress: (Int) -> Unit = {}
+    onProgress: (Int) -> Unit = {},
+    onFailed: (DownloadManager.DownloadState) -> Unit = {},
 ) {
     onDownloading()
-    Thread {
-        val target = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), fileName)
-        try {
-            ksuApp.okhttpClient.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-                if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-                val body = resp.body ?: throw IOException("Empty body")
-                val total = body.contentLength()
-                target.parentFile?.mkdirs()
-                FileOutputStream(target).use { fos ->
-                    val buf = ByteArray(8 * 1024)
-                    var read: Int
-                    var soFar = 0L
-                    val source = body.byteStream()
-                    while (true) {
-                        read = source.read(buf)
-                        if (read == -1) break
-                        fos.write(buf, 0, read)
-                        soFar += read
-                        if (total > 0) {
-                            val percent = ((soFar * 100L) / total).toInt().coerceIn(0, 100)
-                            onProgress(percent)
-                        }
-                    }
-                    fos.flush()
-                }
-            }
-            Handler(Looper.getMainLooper()).post {
-                onDownloaded(Uri.fromFile(target))
-            }
-        } catch (_: Exception) {
-            // ignore, keep UI state
-        }
-    }.start()
+    DownloadManager.enqueue(
+        context = ksuApp,
+        url = url,
+        fileName = fileName,
+        onCompleted = onDownloaded,
+        onFailed = onFailed,
+        onProgress = onProgress,
+    )
 }
+
+fun downloadVerifiedAssetInBackground(
+    context: Context,
+    url: String,
+    fileName: String,
+    expected: ExpectedFile,
+    onCompleted: (Uri) -> Unit,
+    onFailed: (DownloadManager.DownloadState) -> Unit = {},
+    onProgress: (Int) -> Unit = {},
+): Int = DownloadManager.enqueue(
+    context = context,
+    url = url,
+    fileName = fileName,
+    expected = expected,
+    onCompleted = onCompleted,
+    onFailed = onFailed,
+    onProgress = onProgress,
+)
 
 /** Downloads a registry ZIP into app-private storage and verifies its declared size and hash. */
 fun downloadVerifiedAsset(url: String, fileName: String, expected: ExpectedFile): Uri {
@@ -152,21 +142,21 @@ fun DownloadListener(context: Context, onDownloaded: (Uri) -> Unit) {
         val receiver = object : BroadcastReceiver() {
             @SuppressLint("Range")
             override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action == DownloadManager.ACTION_DOWNLOAD_COMPLETE) {
+                if (intent?.action == SystemDownloadManager.ACTION_DOWNLOAD_COMPLETE) {
                     val id = intent.getLongExtra(
-                        DownloadManager.EXTRA_DOWNLOAD_ID, -1
+                        SystemDownloadManager.EXTRA_DOWNLOAD_ID, -1
                     )
-                    val query = DownloadManager.Query().setFilterById(id)
+                    val query = SystemDownloadManager.Query().setFilterById(id)
                     val downloadManager =
-                        context?.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                        context?.getSystemService(Context.DOWNLOAD_SERVICE) as SystemDownloadManager
                     val cursor = downloadManager.query(query)
                     if (cursor.moveToFirst()) {
                         val status = cursor.getInt(
-                            cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                            cursor.getColumnIndex(SystemDownloadManager.COLUMN_STATUS)
                         )
-                        if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                        if (status == SystemDownloadManager.STATUS_SUCCESSFUL) {
                             val uri = cursor.getString(
-                                cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+                                cursor.getColumnIndex(SystemDownloadManager.COLUMN_LOCAL_URI)
                             )
                             onDownloaded(uri.toUri())
                         }
@@ -177,7 +167,7 @@ fun DownloadListener(context: Context, onDownloaded: (Uri) -> Unit) {
         ContextCompat.registerReceiver(
             context,
             receiver,
-            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+            IntentFilter(SystemDownloadManager.ACTION_DOWNLOAD_COMPLETE),
             ContextCompat.RECEIVER_EXPORTED
         )
         onDispose {

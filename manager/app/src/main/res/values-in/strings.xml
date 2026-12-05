@@ -110,12 +110,16 @@
     <string name="download_dialog_msg">Image OTA lengkap atau image pabrik</string>
     <string name="download_no_boot_partition">Tidak ada partisi boot, init_boot, atau vendor_boot yang ditemukan di image</string>
     <string name="download_probe_failed">Gagal memeriksa image: %1$s</string>
-    <string name="download_channel_name">Unduhan WebUI</string>
+    <string name="download_channel_name">Unduhan</string>
     <string name="download_progress_title">Menyimpan %s</string>
     <string name="download_complete_title">Unduhan selesai</string>
     <string name="download_complete_content">%s berhasil diunduh</string>
     <string name="download_failed_title">Unduhan gagal</string>
     <string name="download_failed_content">Gagal mengunduh %s</string>
+    <string name="download_cancel">Batal</string>
+    <string name="download_install">Instal</string>
+    <string name="module_repo_download_verify_failed">%s gagal diverifikasi (ukuran atau SHA-256 tidak cocok) dan telah dihapus</string>
+    <string name="module_repo_download_url_blocked">Unduhan diblokir: hanya unduhan GitHub Release yang diizinkan</string>
     <string name="install_force_backup">Cadangkan sebagai image bawaan</string>
     <string name="install_force_backup_summary">Pastikan image boot yang dipilih adalah image bawaan</string>
     <string name="select_kmi">Pilih KMI</string>

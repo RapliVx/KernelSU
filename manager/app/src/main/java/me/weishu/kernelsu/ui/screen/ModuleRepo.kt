@@ -131,7 +131,7 @@ import me.weishu.kernelsu.ui.component.SearchAppBar
 import me.weishu.kernelsu.ui.component.rememberConfirmDialog
 import me.weishu.kernelsu.ui.util.DownloadListener
 import me.weishu.kernelsu.ui.util.download
-import me.weishu.kernelsu.ui.util.downloadVerifiedAsset
+import me.weishu.kernelsu.ui.util.downloadVerifiedAssetInBackground
 import me.weishu.kernelsu.ui.util.isNetworkAvailable
 import me.weishu.kernelsu.data.registry.ExpectedFile
 import me.weishu.kernelsu.data.repository.ModuleRepoRepositoryImpl
@@ -859,39 +859,38 @@ fun ReleasesPage(
                                         {
                                             setPendingDownload {
                                                 isDownloading = true
-                                                scope.launch(Dispatchers.IO) {
-                                                    val expected = asset.expectedSha256.takeIf(String::isNotBlank)?.let {
-                                                        ExpectedFile(asset.expectedSize, it)
-                                                    }
-                                                    if (expected == null) {
-                                                        download(
-                                                            asset.downloadUrl,
-                                                            fileName,
-                                                            { uri ->
-                                                                isDownloading = false
-                                                                onInstallModule(uri)
-                                                            },
-                                                            { isDownloading = true },
-                                                        )
-                                                    } else {
-                                                        runCatching {
-                                                            downloadVerifiedAsset(asset.downloadUrl, fileName, expected)
-                                                        }.onSuccess { uri ->
-                                                            withContext(Dispatchers.Main) {
-                                                                isDownloading = false
-                                                                onInstallModule(uri)
-                                                            }
-                                                        }.onFailure { error ->
-                                                            withContext(Dispatchers.Main) {
-                                                                isDownloading = false
-                                                                Toast.makeText(
-                                                                    context,
-                                                                    error.message ?: context.getString(R.string.network_offline),
-                                                                    Toast.LENGTH_LONG,
-                                                                ).show()
-                                                            }
-                                                        }
-                                                    }
+                                                val expected = asset.expectedSha256.takeIf(String::isNotBlank)?.let {
+                                                    ExpectedFile(asset.expectedSize, it)
+                                                }
+                                                val onCompleted: (Uri) -> Unit = { uri ->
+                                                    isDownloading = false
+                                                    onInstallModule(uri)
+                                                }
+                                                val onFailed: (me.weishu.kernelsu.ui.util.DownloadManager.DownloadState) -> Unit = { state ->
+                                                    isDownloading = false
+                                                    Toast.makeText(
+                                                        context,
+                                                        state.error ?: context.getString(R.string.network_offline),
+                                                        Toast.LENGTH_LONG,
+                                                    ).show()
+                                                }
+                                                if (expected == null) {
+                                                    download(
+                                                        asset.downloadUrl,
+                                                        fileName,
+                                                        onDownloaded = onCompleted,
+                                                        onDownloading = { isDownloading = true },
+                                                        onFailed = onFailed,
+                                                    )
+                                                } else {
+                                                    downloadVerifiedAssetInBackground(
+                                                        context = context,
+                                                        url = asset.downloadUrl,
+                                                        fileName = fileName,
+                                                        expected = expected,
+                                                        onCompleted = onCompleted,
+                                                        onFailed = onFailed,
+                                                    )
                                                 }
                                             }
                                             val action = if (isScript) context.getString(R.string.script_run) else confirmTitle

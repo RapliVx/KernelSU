@@ -141,7 +141,7 @@ import me.weishu.kernelsu.ui.component.rememberLoadingDialog
 import me.weishu.kernelsu.ui.util.DownloadListener
 import me.weishu.kernelsu.ui.util.LocalSnackbarHost
 import me.weishu.kernelsu.ui.util.download
-import me.weishu.kernelsu.ui.util.downloadVerifiedAsset
+import me.weishu.kernelsu.ui.util.downloadVerifiedAssetInBackground
 import me.weishu.kernelsu.data.registry.ExpectedFile
 import me.weishu.kernelsu.ui.util.hasMagisk
 import me.weishu.kernelsu.ui.util.module.fetchReleaseDescriptionHtml
@@ -522,18 +522,29 @@ private fun ModuleList(
         }
 
         Toast.makeText(context, downloadingText.format(module.name), Toast.LENGTH_SHORT).show()
-        withContext(Dispatchers.IO) {
-            if (expected == null) {
-                download(url = downloadUrl, fileName = fileName, onDownloaded = onInstallModule)
-            } else {
-                runCatching { downloadVerifiedAsset(downloadUrl, fileName, expected) }
-                    .onSuccess { uri -> withContext(Dispatchers.Main) { onInstallModule(uri) } }
-                    .onFailure { error ->
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(context, error.message ?: downloadingText, Toast.LENGTH_LONG).show()
-                        }
-                    }
-            }
+        val onFailed: (me.weishu.kernelsu.ui.util.DownloadManager.DownloadState) -> Unit = { state ->
+            Toast.makeText(
+                context,
+                state.error ?: context.getString(R.string.download_failed_content, fileName),
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+        if (expected == null) {
+            download(
+                url = downloadUrl,
+                fileName = fileName,
+                onDownloaded = onInstallModule,
+                onFailed = onFailed,
+            )
+        } else {
+            downloadVerifiedAssetInBackground(
+                context = context,
+                url = downloadUrl,
+                fileName = fileName,
+                expected = expected,
+                onCompleted = onInstallModule,
+                onFailed = onFailed,
+            )
         }
     }
 
