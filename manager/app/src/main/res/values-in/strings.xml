@@ -110,6 +110,12 @@
     <string name="download_dialog_msg">Image OTA lengkap atau image pabrik</string>
     <string name="download_no_boot_partition">Tidak ada partisi boot, init_boot, atau vendor_boot yang ditemukan di image</string>
     <string name="download_probe_failed">Gagal memeriksa image: %1$s</string>
+    <string name="download_channel_name">Unduhan WebUI</string>
+    <string name="download_progress_title">Menyimpan %s</string>
+    <string name="download_complete_title">Unduhan selesai</string>
+    <string name="download_complete_content">%s berhasil diunduh</string>
+    <string name="download_failed_title">Unduhan gagal</string>
+    <string name="download_failed_content">Gagal mengunduh %s</string>
     <string name="install_force_backup">Cadangkan sebagai image bawaan</string>
     <string name="install_force_backup_summary">Pastikan image boot yang dipilih adalah image bawaan</string>
     <string name="select_kmi">Pilih KMI</string>

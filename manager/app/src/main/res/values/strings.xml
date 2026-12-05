@@ -140,6 +140,12 @@
     <string name="download_dialog_msg">Full OTA image or factory image</string>
     <string name="download_no_boot_partition">No boot, init_boot or vendor_boot partition found in the image</string>
     <string name="download_probe_failed">Failed to inspect the image: %1$s</string>
+    <string name="download_channel_name">WebUI downloads</string>
+    <string name="download_progress_title">Saving %s</string>
+    <string name="download_complete_title">Download complete</string>
+    <string name="download_complete_content">%s downloaded successfully</string>
+    <string name="download_failed_title">Download failed</string>
+    <string name="download_failed_content">Failed to download %s</string>
     <string name="install_inactive_slot">Install to inactive slot (After OTA)</string>
     <string name="install_inactive_slot_warning">Your device will be **FORCED** to boot to the current inactive slot after a reboot!\nOnly use this option after OTA is done.\nContinue?</string>
     <string name="flash_module">Flash module</string>
