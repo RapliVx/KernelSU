@@ -60,4 +60,4 @@ adb_client = { git = "https://github.com/KernelSU2/adb_client" }
 prop-rs-android = { git = "https://github.com/KernelSU2/ksu_props", rev = "f5c0e7385634e417092aee53611d9447033045de" }
 
 [build-dependencies]
-bindgen = "0.73"
+bindgen = { version = "0.73", default-features = false, features = ["logging", "runtime"] }
