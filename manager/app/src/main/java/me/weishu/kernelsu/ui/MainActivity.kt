@@ -85,10 +85,15 @@ import com.ramcosta.composedestinations.DestinationsNavHost
 import com.ramcosta.composedestinations.animations.NavHostAnimatedDestinationStyle
 import com.ramcosta.composedestinations.generated.NavGraphs
 import com.ramcosta.composedestinations.generated.destinations.FlashScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.ScriptRunScreenDestination
 import com.ramcosta.composedestinations.utils.rememberDestinationsNavigator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.Natives
+import me.weishu.kernelsu.data.script.ScriptRepository
 import me.weishu.kernelsu.ui.screen.BottomBarDestination
 import me.weishu.kernelsu.ui.screen.FlashIt
+import me.weishu.kernelsu.ui.screen.scriptrun.ScriptRunArg
 import me.weishu.kernelsu.ui.theme.AppSettings
 import me.weishu.kernelsu.ui.theme.ColorMode
 import me.weishu.kernelsu.ui.theme.KernelSUTheme
@@ -283,6 +288,23 @@ class MainActivity : ComponentActivity() {
 
                     LaunchedEffect(zipUri) {
                         if (!zipUri.isNullOrEmpty()) {
+                            if (!isAnyKernel && zipUri.size == 1) {
+                                val script = withContext(Dispatchers.IO) {
+                                    ScriptRepository.peekOneshot(zipUri.first())
+                                }
+                                if (script != null) {
+                                    navigator.navigate(
+                                        ScriptRunScreenDestination(
+                                            ScriptRunArg(
+                                                uri = zipUri.first(),
+                                                offerInstall = true,
+                                                displayName = script.name,
+                                            )
+                                        )
+                                    )
+                                    return@LaunchedEffect
+                                }
+                            }
                             val flashIt = if (isAnyKernel) {
                                 FlashIt.FlashAnyKernel(zipUri.first())
                             } else {

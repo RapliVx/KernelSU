@@ -26,6 +26,9 @@ import me.weishu.kernelsu.ui.util.isNetworkAvailable
 import me.weishu.kernelsu.ui.util.listModules
 import me.weishu.kernelsu.ui.util.getModuleSize
 import me.weishu.kernelsu.ui.util.module.sanitizeVersionString
+import me.weishu.kernelsu.data.registry.ExpectedFile
+import me.weishu.kernelsu.data.registry.UpdateVerification
+import me.weishu.kernelsu.data.repository.ModuleRepoRepositoryImpl
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -57,14 +60,17 @@ class ModuleViewModel : ViewModel() {
         val banner: String?,
         val actionIconPath: String? = null,
         val webUiIconPath: String? = null,
-        val size: Long = 0L
+        val size: Long = 0L,
+        val preinit: String = ""
     )
 
     @Immutable
     data class ModuleUpdateInfo(
         val downloadUrl: String,
         val version: String,
-        val changelog: String
+        val changelog: String,
+        val versionCode: Int = 0,
+        val expected: ExpectedFile? = null,
     ) {
         companion object {
             val Empty = ModuleUpdateInfo("", "", "")
@@ -176,7 +182,8 @@ class ModuleViewModel : ViewModel() {
                                 obj.optString("banner"),
                                 null,
                                 null,
-                                size
+                                size,
+                                obj.optString("preinit")
                             )
                         }.toList()
                 }.getOrElse {
@@ -270,7 +277,7 @@ class ModuleViewModel : ViewModel() {
         }
     }
 
-    fun checkUpdate(m: ModuleInfo): ModuleUpdateInfo {
+    suspend fun checkUpdate(m: ModuleInfo): ModuleUpdateInfo {
         if (!isNetworkAvailable(ksuApp)) {
             return ModuleUpdateInfo.Empty
         }
@@ -310,6 +317,26 @@ class ModuleViewModel : ViewModel() {
             return ModuleUpdateInfo.Empty
         }
 
-        return ModuleUpdateInfo(zipUrl, version, changelog)
+        return when (
+            val verification = ModuleRepoRepositoryImpl().resolveUpdate(
+                moduleId = m.id,
+                updateJsonUrl = m.updateJson,
+                zipUrl = zipUrl,
+                versionCode = versionCode,
+            )
+        ) {
+            is UpdateVerification.Rejected -> {
+                Log.w(TAG, "refusing update for ${m.id}: ${verification.reason}")
+                ModuleUpdateInfo.Empty
+            }
+            is UpdateVerification.Registry -> ModuleUpdateInfo(
+                downloadUrl = verification.zipUrl,
+                version = version,
+                changelog = changelog,
+                versionCode = versionCode,
+                expected = verification.expected,
+            )
+            UpdateVerification.Legacy -> ModuleUpdateInfo(zipUrl, version, changelog, versionCode)
+        }
     }
 }

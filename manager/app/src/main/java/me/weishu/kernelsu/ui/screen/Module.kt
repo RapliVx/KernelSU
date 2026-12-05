@@ -141,6 +141,8 @@ import me.weishu.kernelsu.ui.component.rememberLoadingDialog
 import me.weishu.kernelsu.ui.util.DownloadListener
 import me.weishu.kernelsu.ui.util.LocalSnackbarHost
 import me.weishu.kernelsu.ui.util.download
+import me.weishu.kernelsu.ui.util.downloadVerifiedAsset
+import me.weishu.kernelsu.data.registry.ExpectedFile
 import me.weishu.kernelsu.ui.util.hasMagisk
 import me.weishu.kernelsu.ui.util.module.fetchReleaseDescriptionHtml
 import me.weishu.kernelsu.ui.util.reboot
@@ -473,7 +475,8 @@ private fun ModuleList(
         module: ModuleViewModel.ModuleInfo,
         changelogUrl: String,
         downloadUrl: String,
-        fileName: String
+        fileName: String,
+        expected: ExpectedFile?,
     ) {
         val changelogResult = if (changelogUrl.isNotEmpty()) {
             loadingDialog.withLoading {
@@ -518,17 +521,19 @@ private fun ModuleList(
             return
         }
 
+        Toast.makeText(context, downloadingText.format(module.name), Toast.LENGTH_SHORT).show()
         withContext(Dispatchers.IO) {
-            download(
-                url = downloadUrl,
-                fileName = fileName,
-                onDownloaded = onInstallModule,
-                onDownloading = {
-                    scope.launch(Dispatchers.Main) {
-                        Toast.makeText(context, downloadingText.format(module.name), Toast.LENGTH_SHORT).show()
+            if (expected == null) {
+                download(url = downloadUrl, fileName = fileName, onDownloaded = onInstallModule)
+            } else {
+                runCatching { downloadVerifiedAsset(downloadUrl, fileName, expected) }
+                    .onSuccess { uri -> withContext(Dispatchers.Main) { onInstallModule(uri) } }
+                    .onFailure { error ->
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(context, error.message ?: downloadingText, Toast.LENGTH_LONG).show()
+                        }
                     }
-                }
-            )
+            }
         }
     }
 
@@ -647,7 +652,8 @@ private fun ModuleList(
                                         module,
                                         moduleUpdateInfo.changelog,
                                         moduleUpdateInfo.downloadUrl,
-                                        "${module.name}-${moduleUpdateInfo.version}.zip"
+                                        "${module.name}-${moduleUpdateInfo.version}.zip",
+                                        moduleUpdateInfo.expected,
                                     )
                                 }
                             },
@@ -912,6 +918,22 @@ fun ModuleItem(
                             fontSize = MaterialTheme.typography.bodySmall.fontSize,
                             fontWeight = FontWeight.Medium
                         )
+
+                        val preinitWarning = when (module.preinit) {
+                            "no_space" -> stringResource(R.string.module_preinit_no_space)
+                            "error" -> stringResource(R.string.module_preinit_error)
+                            "bootloop" -> stringResource(R.string.module_preinit_bootloop)
+                            "unsupported" -> stringResource(R.string.module_preinit_unsupported)
+                            else -> null
+                        }
+                        preinitWarning?.let { warning ->
+                            Text(
+                                text = warning,
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = MaterialTheme.typography.bodySmall.fontSize,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
 
                         val descText = remember(module.description) {
                             if (module.description.length > 300)

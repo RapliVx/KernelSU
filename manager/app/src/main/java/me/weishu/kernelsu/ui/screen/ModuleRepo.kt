@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.os.Parcelable
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -114,6 +115,7 @@ import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.FlashScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ModuleRepoDetailScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.ScriptRunScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -129,8 +131,11 @@ import me.weishu.kernelsu.ui.component.SearchAppBar
 import me.weishu.kernelsu.ui.component.rememberConfirmDialog
 import me.weishu.kernelsu.ui.util.DownloadListener
 import me.weishu.kernelsu.ui.util.download
+import me.weishu.kernelsu.ui.util.downloadVerifiedAsset
 import me.weishu.kernelsu.ui.util.isNetworkAvailable
-import me.weishu.kernelsu.ui.util.module.fetchModuleDetail
+import me.weishu.kernelsu.data.registry.ExpectedFile
+import me.weishu.kernelsu.data.repository.ModuleRepoRepositoryImpl
+import me.weishu.kernelsu.ui.screen.scriptrun.ScriptRunArg
 import me.weishu.kernelsu.ui.viewmodel.ModuleRepoViewModel
 import me.weishu.kernelsu.ui.viewmodel.ModuleViewModel
 import org.json.JSONArray
@@ -145,7 +150,9 @@ data class ReleaseAssetArg(
     val name: String,
     val downloadUrl: String,
     val size: Long,
-    val downloadCount: Int
+    val downloadCount: Int,
+    val expectedSize: Long = 0L,
+    val expectedSha256: String = "",
 ) : Parcelable
 
 @Parcelize
@@ -176,7 +183,8 @@ data class RepoModuleArg(
     val authorsList: List<AuthorArg> = emptyList(),
     val latestRelease: String = "",
     val latestReleaseTime: String = "",
-    val releases: List<ReleaseArg> = emptyList()
+    val releases: List<ReleaseArg> = emptyList(),
+    val script: Boolean = false,
 ) : Parcelable
 
 @SuppressLint("LocalContextGetResourceValueCall")
@@ -344,7 +352,8 @@ fun ModuleRepoScreen(
                                             authorsList = module.authorList.map { AuthorArg(it.name, it.link) },
                                             latestRelease = module.latestRelease,
                                             latestReleaseTime = module.latestReleaseTime,
-                                            releases = emptyList()
+                                            releases = emptyList(),
+                                            script = module.isScript,
                                         )
                                         navigator.navigate(ModuleRepoDetailScreenDestination(args)) {
                                             launchSingleTop = true
@@ -536,12 +545,20 @@ fun ModuleRepoDetailScreen(
     }
 
     CompositionLocalProvider(LocalDensity provides customDensity) {
-        val confirmTitle = stringResource(R.string.module_install)
+        val confirmTitle = stringResource(if (module.script) R.string.script_run_title else R.string.module_install)
         var pendingDownload by remember { mutableStateOf<(() -> Unit)?>(null) }
         val confirmDialog = rememberConfirmDialog(onConfirm = { pendingDownload?.invoke() })
         val onInstallModule: (Uri) -> Unit = { uri ->
-            navigator.navigate(FlashScreenDestination(FlashIt.FlashModules(listOf(uri)))) {
-                launchSingleTop = true
+            if (module.script) {
+                navigator.navigate(
+                    ScriptRunScreenDestination(
+                        ScriptRunArg(uri, registryId = module.moduleId, displayName = module.moduleName)
+                    )
+                ) { launchSingleTop = true }
+            } else {
+                navigator.navigate(FlashScreenDestination(FlashIt.FlashModules(listOf(uri)))) {
+                    launchSingleTop = true
+                }
             }
         }
 
@@ -586,24 +603,28 @@ fun ModuleRepoDetailScreen(
                 if (module.moduleId.isNotEmpty()) {
                     withContext(Dispatchers.IO) {
                         runCatching {
-                            val detail = fetchModuleDetail(module.moduleId)
-                            if (detail != null && detail.readmeHtml.isNotEmpty()) {
-                                readmeHtml = detail.readmeHtml
-                                if (detail.sourceUrl.isNotEmpty()) sourceUrl = detail.sourceUrl
-                                detailReleases = detail.releases.map { r ->
+                            val detail = ModuleRepoRepositoryImpl().fetchDetail(module.moduleId).getOrThrow()
+                            readmeHtml = detail.readmeHtml
+                            webUrl = detail.webUrl
+                            if (detail.sourceUrl.isNotEmpty()) sourceUrl = detail.sourceUrl
+                            detailReleases = detail.releases.map { r ->
                                     ReleaseArg(
-                                        tagName = r.tagName,
+                                        tagName = r.tag,
                                         name = r.name,
                                         publishedAt = r.publishedAt,
-                                        assets = r.assets.map { a -> ReleaseAssetArg(a.name, a.downloadUrl, a.size, a.downloadCount) },
-                                        descriptionHTML = r.descriptionHTML
+                                        assets = listOf(
+                                            ReleaseAssetArg(
+                                                name = r.zipName,
+                                                downloadUrl = r.zipUrl,
+                                                size = r.zipSize,
+                                                downloadCount = 0,
+                                                expectedSize = r.zipSize,
+                                                expectedSha256 = r.sha256,
+                                            )
+                                        ),
+                                        descriptionHTML = r.changelogHtml.orEmpty()
                                     )
                                 }
-                            } else {
-                                val (fetchedReadmeHtml, fetchedReleases) = fetchGitHubDetails(module.repoUrl)
-                                readmeHtml = fetchedReadmeHtml
-                                detailReleases = fetchedReleases
-                            }
                         }.onSuccess {
                             readmeLoaded = true
                         }.onFailure {
@@ -648,7 +669,8 @@ fun ModuleRepoDetailScreen(
                             confirmDialog = confirmDialog,
                             scope = scope,
                             onInstallModule = onInstallModule,
-                            setPendingDownload = { pendingDownload = it }
+                            setPendingDownload = { pendingDownload = it },
+                            isScript = module.script,
                         )
                         2 -> InfoPage(
                             module = module,
@@ -736,7 +758,9 @@ fun ReleasesPage(
     scope: CoroutineScope,
     onInstallModule: (Uri) -> Unit,
     setPendingDownload: ((() -> Unit)) -> Unit,
+    isScript: Boolean = false,
 ) {
+    val context = LocalContext.current
     val layoutDirection = LocalLayoutDirection.current
     LazyColumn(
         modifier = Modifier
@@ -831,24 +855,47 @@ fun ReleasesPage(
                                         remember(sizeText, asset.downloadCount) { "$sizeText • ${asset.downloadCount} Downloads" }
                                     var isDownloading by remember(fileName, asset.downloadUrl) { mutableStateOf(false) }
 
-                                    val onClickDownload = remember(fileName, asset.downloadUrl) {
+                                    val onClickDownload = remember(fileName, asset.downloadUrl, asset.expectedSha256, isScript) {
                                         {
                                             setPendingDownload {
                                                 isDownloading = true
                                                 scope.launch(Dispatchers.IO) {
-                                                    download(
-                                                        asset.downloadUrl,
-                                                        fileName,
-                                                        { uri ->
-                                                            isDownloading = false
-                                                            onInstallModule(uri)
-                                                        },
-                                                        { isDownloading = true },
-                                                        { progress -> }
-                                                    )
+                                                    val expected = asset.expectedSha256.takeIf(String::isNotBlank)?.let {
+                                                        ExpectedFile(asset.expectedSize, it)
+                                                    }
+                                                    if (expected == null) {
+                                                        download(
+                                                            asset.downloadUrl,
+                                                            fileName,
+                                                            { uri ->
+                                                                isDownloading = false
+                                                                onInstallModule(uri)
+                                                            },
+                                                            { isDownloading = true },
+                                                        )
+                                                    } else {
+                                                        runCatching {
+                                                            downloadVerifiedAsset(asset.downloadUrl, fileName, expected)
+                                                        }.onSuccess { uri ->
+                                                            withContext(Dispatchers.Main) {
+                                                                isDownloading = false
+                                                                onInstallModule(uri)
+                                                            }
+                                                        }.onFailure { error ->
+                                                            withContext(Dispatchers.Main) {
+                                                                isDownloading = false
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    error.message ?: context.getString(R.string.network_offline),
+                                                                    Toast.LENGTH_LONG,
+                                                                ).show()
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
-                                            confirmDialog.showConfirm(title = confirmTitle, content = "Install $fileName?")
+                                            val action = if (isScript) context.getString(R.string.script_run) else confirmTitle
+                                            confirmDialog.showConfirm(title = action, content = "$action $fileName?")
                                         }
                                     }
                                     Row(
@@ -883,7 +930,7 @@ fun ReleasesPage(
                                                 )
                                                 Text(
                                                     modifier = Modifier.padding(start = 7.dp),
-                                                    text = stringResource(R.string.module_install),
+                                                    text = stringResource(if (isScript) R.string.script_run else R.string.module_install),
                                                     style = MaterialTheme.typography.labelMedium,
                                                 )
                                             }

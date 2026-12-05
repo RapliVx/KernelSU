@@ -15,6 +15,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import me.weishu.kernelsu.ksuApp
+import me.weishu.kernelsu.data.registry.DownloadVerificationException
+import me.weishu.kernelsu.data.registry.ExpectedFile
+import me.weishu.kernelsu.data.registry.RegistryDownloadStore
+import me.weishu.kernelsu.data.registry.RegistryUrls
 import me.weishu.kernelsu.ui.util.isNetworkAvailable
 import me.weishu.kernelsu.ui.util.module.LatestVersionInfo
 import okhttp3.Request
@@ -67,6 +71,38 @@ fun download(
             // ignore, keep UI state
         }
     }.start()
+}
+
+/** Downloads a registry ZIP into app-private storage and verifies its declared size and hash. */
+fun downloadVerifiedAsset(url: String, fileName: String, expected: ExpectedFile): Uri {
+    if (!RegistryUrls.isAllowedReleaseDownloadUrl(url)) {
+        throw DownloadVerificationException(
+            DownloadVerificationException.Reason.URL_NOT_ALLOWED,
+            "Registry release URL is not allowed",
+        )
+    }
+    val request = Request.Builder().url(url).build()
+    return ksuApp.okhttpClient.newCall(request).execute().use { response ->
+        var hop: okhttp3.Response? = response
+        while (hop != null) {
+            if (!RegistryUrls.isAllowedDownloadHop(hop.request.url.toString())) {
+                throw DownloadVerificationException(
+                    DownloadVerificationException.Reason.URL_NOT_ALLOWED,
+                    "Release redirect is not allowed",
+                )
+            }
+            hop = hop.priorResponse
+        }
+        if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+        val body = response.body ?: throw IOException("Empty response")
+        val file = RegistryDownloadStore.download(
+            input = body.byteStream(),
+            root = File(ksuApp.filesDir, RegistryDownloadStore.DIR_NAME),
+            expected = expected,
+            fileName = fileName,
+        )
+        Uri.fromFile(file)
+    }
 }
 
 fun checkNewVersion(): LatestVersionInfo {

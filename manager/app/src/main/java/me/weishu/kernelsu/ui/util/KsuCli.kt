@@ -20,6 +20,9 @@ import kotlinx.parcelize.Parcelize
 import me.weishu.kernelsu.BuildConfig
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.ksuApp
+import me.weishu.kernelsu.data.registry.ExpectedFile
+import me.weishu.kernelsu.data.registry.RegistryDownloadStore
+import me.weishu.kernelsu.data.registry.copyForInstall
 import org.json.JSONArray
 import java.io.File
 import java.text.SimpleDateFormat
@@ -113,10 +116,14 @@ suspend fun getFeatureStatus(feature: String): String = withContext(Dispatchers.
     out.firstOrNull()?.trim().orEmpty()
 }
 
-suspend fun getFeaturePersistValue(feature: String): Long? = withContext(Dispatchers.IO) {
+suspend fun getFeaturePersistValue(feature: String): Long? = readFeatureValue("--config $feature")
+
+suspend fun getFeatureValue(feature: String): Long? = readFeatureValue(feature)
+
+private suspend fun readFeatureValue(args: String): Long? = withContext(Dispatchers.IO) {
     val shell = getRootShell()
     val out = shell.newJob()
-        .add("${getKsuDaemonPath()} feature get --config $feature").to(ArrayList<String>(), null).exec().out
+        .add("${getKsuDaemonPath()} feature get $args").to(ArrayList<String>(), null).exec().out
     val valueLine = out.firstOrNull { it.trim().startsWith("Value:") } ?: return@withContext null
     valueLine.substringAfter("Value:").trim().toLongOrNull()
 }
@@ -253,18 +260,33 @@ fun flashModule(
     onStderr: (String) -> Unit
 ): FlashResult {
     val resolver = ksuApp.contentResolver
-    with(resolver.openInputStream(uri)) {
-        val file = File(ksuApp.cacheDir, "module.zip")
-        file.outputStream().use { output ->
-            this?.copyTo(output)
+    val file = File.createTempFile("module-", ".zip", ksuApp.cacheDir)
+    try {
+        val input = resolver.openInputStream(uri)
+            ?: throw IOException("Cannot open downloaded module")
+        val expected = uri.path?.let { path ->
+            RegistryDownloadStore.expectedFor(
+                File(ksuApp.filesDir, RegistryDownloadStore.DIR_NAME),
+                File(path),
+            )
         }
+        input.use { copyForInstall(it, file, expected) }
         val cmd = "module install ${file.absolutePath}"
-        val result = flashWithIO("${getKsuDaemonPath()} $cmd", onStdout, onStderr)
+        var rebootRequired = true
+        val result = flashWithIO("${getKsuDaemonPath()} $cmd", { line ->
+            if (line.contains("no reboot required", ignoreCase = true)) {
+                rebootRequired = false
+            }
+            onStdout(line)
+        }, onStderr)
         Log.i("KernelSU", "install module $uri result: $result")
 
+        return FlashResult(result.code, result.err.joinToString("\n"), result.isSuccess && rebootRequired)
+    } catch (e: Throwable) {
+        Log.e(TAG, "module ZIP verification or copy failed", e)
+        return FlashResult(-1, e.message ?: "Cannot prepare module ZIP", false)
+    } finally {
         file.delete()
-
-        return FlashResult(result)
     }
 }
 
@@ -292,6 +314,27 @@ fun runModuleAction(
     return result.isSuccess
 }
 
+fun runOneshotScript(
+    command: String,
+    onStdout: (String) -> Unit,
+    onStderr: (String) -> Unit,
+): Int {
+    val stdout = object : CallbackList<String?>() {
+        override fun onAddElement(s: String?) = onStdout(s.orEmpty())
+    }
+    val stderr = object : CallbackList<String?>() {
+        override fun onAddElement(s: String?) = onStderr(s.orEmpty())
+    }
+    return withNewRootShell(true) {
+        newJob().add(command).to(stdout, stderr).exec().code
+    }
+}
+
+fun removeAsRoot(path: String): Boolean {
+    val quotedPath = "'${path.replace("'", "'\\''")}'"
+    return ShellUtils.fastCmdResult(getRootShell(), "rm -rf $quotedPath")
+}
+
 fun restoreBoot(
     onStdout: (String) -> Unit, onStderr: (String) -> Unit
 ): FlashResult {
@@ -313,9 +356,6 @@ sealed class LkmSelection : Parcelable {
 
     @Parcelize
     data class KmiString(val value: String) : LkmSelection()
-
-    @Parcelize
-    data class KmiStringXX(val value: String) : LkmSelection()
 
     @Parcelize
     data object KmiNone : LkmSelection()
@@ -382,10 +422,6 @@ fun installBoot(
         is LkmSelection.KmiString -> {
             cmd += " --kmi ${lkm.value}"
         }
-        is LkmSelection.KmiStringXX -> {
-            cmd += " --kmi xx-${lkm.value}"
-        }
-
         LkmSelection.KmiNone -> {
             // do nothing
         }
