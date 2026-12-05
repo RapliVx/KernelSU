@@ -783,6 +783,16 @@ private fun InfoCard() {
                 )
             ) {
                 Column {
+                    if (hookMode.isNotBlank()) {
+                        Spacer(Modifier.height(16.dp))
+
+                        InfoCardItem(
+                            label = stringResource(R.string.hook_mode),
+                            content = hookMode,
+                            icon = Icons.Filled.Link,
+                        )
+                    }
+
                     Spacer(Modifier.height(16.dp))
 
                     InfoCardItem(
@@ -806,16 +816,6 @@ private fun InfoCard() {
                         content = Build.FINGERPRINT,
                         icon = Icons.Filled.Fingerprint,
                     )
-
-                    if (hookMode.isNotBlank()) {
-                        Spacer(Modifier.height(16.dp))
-
-                        InfoCardItem(
-                            label = stringResource(R.string.hook_mode),
-                            content = hookMode,
-                            icon = Icons.Filled.Link,
-                        )
-                    }
                 }
             }
 
