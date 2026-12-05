@@ -125,7 +125,8 @@ class WebUIActivity : ComponentActivity() {
         }
 
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
-        WebView.setWebContentsDebuggingEnabled(prefs.getBoolean("enable_web_debugging", false))
+        val enableWebDebugging = prefs.getBoolean("enable_web_debugging", false)
+        WebView.setWebContentsDebuggingEnabled(enableWebDebugging)
 
         val moduleDir = "/data/adb/modules/${moduleId}"
         val webRoot = File("${moduleDir}/webroot")
@@ -192,6 +193,18 @@ class WebUIActivity : ComponentActivity() {
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
+                if (enableWebDebugging && url?.startsWith("https://$DOMAIN/") == true) {
+                    view?.evaluateJavascript(
+                        """(function(){
+                            if(window.eruda)return;
+                            var s=document.createElement('script');
+                            s.src='https://$DOMAIN/internal/eruda.min.js';
+                            s.onload=function(){eruda.init()};
+                            document.head.appendChild(s);
+                        })()""",
+                        null
+                    )
+                }
                 view?.evaluateJavascript("""
                     (function () {
                         document.addEventListener("click", async (e) => {
@@ -360,6 +373,7 @@ class WebUIActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         runCatching {
+            if (::webviewInterface.isInitialized) webviewInterface.destroy()
             webView?.destroy()
             rootShell?.close()
         }

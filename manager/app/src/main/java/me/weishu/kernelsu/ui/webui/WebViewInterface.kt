@@ -20,6 +20,8 @@ import me.weishu.kernelsu.ui.util.createRootShell
 import me.weishu.kernelsu.ui.util.listModules
 import me.weishu.kernelsu.ui.util.withNewRootShell
 import me.weishu.kernelsu.ui.viewmodel.SuperUserViewModel
+import me.weishu.kernelsu.ui.webui.file.KsuIO
+import me.weishu.kernelsu.ui.webui.pm.KsuPm
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -30,6 +32,21 @@ class WebViewInterface(
     private val webView: WebView,
     private val modDir: String
 ) {
+
+    @JavascriptInterface
+    fun exit() {
+        (context as? Activity)?.finish()
+    }
+
+    @JavascriptInterface
+    fun io(): KsuIO = KsuIO
+
+    @JavascriptInterface
+    fun pm(): KsuPm = KsuPm
+
+    fun destroy() {
+        KsuIO.destroy()
+    }
 
     @JavascriptInterface
     fun exec(cmd: String): String {

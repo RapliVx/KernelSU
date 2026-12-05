@@ -57,6 +57,9 @@ public final class SuFilePathHandler implements WebViewAssetLoader.PathHandler {
             new String[] {"/data/data", "/data/system"};
 
     @NonNull
+    private final Context mContext;
+
+    @NonNull
     private final File mDirectory;
 
     private final Shell mShell;
@@ -93,6 +96,7 @@ public final class SuFilePathHandler implements WebViewAssetLoader.PathHandler {
      */
     public SuFilePathHandler(@NonNull Context context, @NonNull File directory, Shell rootShell, @NonNull InsetsSupplier insetsSupplier) {
         try {
+            mContext = context;
             mInsetsSupplier = insetsSupplier;
             mDirectory = new File(getCanonicalDirPath(directory));
             if (!isAllowedInternalStorageDir(context)) {
@@ -156,6 +160,14 @@ public final class SuFilePathHandler implements WebViewAssetLoader.PathHandler {
                     "utf-8",
                     new ByteArrayInputStream(css.getBytes(StandardCharsets.UTF_8))
             );
+        }
+        if ("internal/eruda.min.js".equals(path)) {
+            try {
+                InputStream is = mContext.getAssets().open("eruda.min.js");
+                return new WebResourceResponse("application/javascript", "UTF-8", is);
+            } catch (IOException e) {
+                Log.e(TAG, "Error loading eruda.min.js", e);
+            }
         }
         try {
             File file = getCanonicalFileIfChild(mDirectory, path);
