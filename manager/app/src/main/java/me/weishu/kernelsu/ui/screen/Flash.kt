@@ -69,6 +69,7 @@ import me.weishu.kernelsu.ui.util.LkmSelection
 import me.weishu.kernelsu.ui.util.LocalSnackbarHost
 import me.weishu.kernelsu.ui.util.flashAnyKernelZip
 import me.weishu.kernelsu.ui.util.flashModule
+import me.weishu.kernelsu.ui.util.downloadBoot
 import me.weishu.kernelsu.ui.util.installBoot
 import me.weishu.kernelsu.ui.util.reboot
 import me.weishu.kernelsu.ui.util.restoreBoot
@@ -344,8 +345,25 @@ fun Uri.getFileName(context: Context): String {
 
 @Parcelize
 sealed class FlashIt : Parcelable {
-    data class FlashBoot(val boot: Uri? = null, val lkm: LkmSelection, val ota: Boolean, val partition: String? = null, val allowShell: Boolean = false, val enableAdb: Boolean = false) :
+    data class FlashBoot(
+        val boot: Uri? = null,
+        val lkm: LkmSelection,
+        val ota: Boolean,
+        val partition: String? = null,
+        val allowShell: Boolean = false,
+        val enableAdb: Boolean = false,
+        val backup: Boolean = false,
+    ) :
         FlashIt()
+
+    data class DownloadBoot(
+        val url: String,
+        val partition: String,
+        val lkm: LkmSelection,
+        val allowShell: Boolean = false,
+        val enableAdb: Boolean = false,
+        val backup: Boolean = false,
+    ) : FlashIt()
 
     data class FlashModules(val uris: List<Uri>) : FlashIt()
 
@@ -369,6 +387,18 @@ fun flashIt(
             flashIt.partition,
             flashIt.allowShell,
             flashIt.enableAdb,
+            flashIt.backup,
+            onStdout,
+            onStderr
+        )
+
+        is FlashIt.DownloadBoot -> downloadBoot(
+            flashIt.url,
+            flashIt.partition,
+            flashIt.lkm,
+            flashIt.allowShell,
+            flashIt.enableAdb,
+            flashIt.backup,
             onStdout,
             onStderr
         )

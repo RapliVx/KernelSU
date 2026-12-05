@@ -19,15 +19,24 @@ import kotlinx.coroutines.withContext
 import kotlinx.parcelize.Parcelize
 import me.weishu.kernelsu.BuildConfig
 import me.weishu.kernelsu.Natives
+import me.weishu.kernelsu.core.tasks.BootKernelVersion
+import me.weishu.kernelsu.core.tasks.ExtractImage
+import me.weishu.kernelsu.core.tasks.ProbeResult
 import me.weishu.kernelsu.ksuApp
+import me.weishu.kernelsu.core.utils.DataSourceChannel
 import me.weishu.kernelsu.data.registry.ExpectedFile
 import me.weishu.kernelsu.data.registry.RegistryDownloadStore
 import me.weishu.kernelsu.data.registry.copyForInstall
+import okhttp3.OkHttpClient
 import org.json.JSONArray
 import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 /**
  * @author weishu
@@ -35,6 +44,9 @@ import java.util.Locale
  */
 private const val TAG = "KsuCli"
 private const val BUSYBOX = "/data/adb/ksu/bin/busybox"
+private val PARTITION_NAME = Regex("^[A-Za-z0-9._-]+$")
+
+private fun String.shellQuote(): String = "'" + replace("'", "'\\''") + "'"
 
 fun getKsuDaemonPath(): String {
     return ksuApp.applicationInfo.nativeLibraryDir + File.separator + "libksud.so"
@@ -361,6 +373,30 @@ sealed class LkmSelection : Parcelable {
     data object KmiNone : LkmSelection()
 }
 
+private fun writeLkmFile(lkm: LkmSelection): File? {
+    if (lkm !is LkmSelection.LkmUri) return null
+    val input = ksuApp.contentResolver.openInputStream(lkm.uri)
+        ?: throw IOException("Cannot open selected kernel module")
+    val file = File(ksuApp.cacheDir, "kernelsu-tmp-lkm.ko")
+    return try {
+        input.use { source -> file.outputStream().use { output -> source.copyTo(output) } }
+        file
+    } catch (e: Exception) {
+        file.delete()
+        throw e
+    }
+}
+
+private fun bootPatchFlags(
+    allowShell: Boolean,
+    enableAdb: Boolean,
+    forceBackup: Boolean,
+): String = buildString {
+    if (allowShell) append(" --allow-shell")
+    if (enableAdb) append(" --enable-adbd")
+    if (forceBackup) append(" --backup")
+}
+
 fun installBoot(
     bootUri: Uri?,
     lkm: LkmSelection,
@@ -368,88 +404,172 @@ fun installBoot(
     partition: String?,
     allowShell: Boolean,
     enableAdb: Boolean,
+    forceBackup: Boolean,
     onStdout: (String) -> Unit,
     onStderr: (String) -> Unit,
 ): FlashResult {
-    val resolver = ksuApp.contentResolver
-
-    val bootFile = bootUri?.let { uri ->
-        with(resolver.openInputStream(uri)) {
-            val bootFile = File(ksuApp.cacheDir, "boot.img")
-            bootFile.outputStream().use { output ->
-                this?.copyTo(output)
-            }
-
-            bootFile
+    var tempBootFile: File? = null
+    var tempLkmFile: File? = null
+    try {
+        val resolver = ksuApp.contentResolver
+        val bootFile = bootUri?.let { uri ->
+            val input = resolver.openInputStream(uri)
+                ?: throw IOException("Cannot open selected boot image")
+            val file = File(ksuApp.cacheDir, "boot.img")
+            input.use { source -> file.outputStream().use { output -> source.copyTo(output) } }
+            tempBootFile = file
+            file
         }
+
+        var cmd = "boot-patch"
+        cmd += if (bootFile == null) {
+            " -f"
+        } else {
+            " -b ${bootFile.absolutePath.shellQuote()}"
+        }
+        cmd += bootPatchFlags(allowShell, enableAdb, forceBackup)
+        if (ota) cmd += " -u"
+
+        val lkmFile = writeLkmFile(lkm)
+        tempLkmFile = lkmFile
+        if (lkmFile != null) {
+            cmd += " -m ${lkmFile.absolutePath.shellQuote()}"
+        } else if (lkm is LkmSelection.KmiString) {
+            cmd += " --kmi ${lkm.value.shellQuote()}"
+        }
+
+        if (bootFile != null) {
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            cmd += " -o ${downloadsDir.absolutePath.shellQuote()}"
+        }
+        partition?.let { cmd += " --partition ${it.shellQuote()}" }
+
+        val result = flashWithIO("${getKsuDaemonPath()} $cmd", onStdout, onStderr)
+        Log.i("KernelSU", "install boot result: ${result.isSuccess}")
+        val showReboot = bootUri == null && result.isSuccess
+        if (showReboot) install()
+        return FlashResult(result, showReboot)
+    } catch (e: Exception) {
+        Log.e(TAG, "Failed to patch boot image", e)
+        return FlashResult(-1, e.message ?: "Boot patch failed", false)
+    } finally {
+        tempBootFile?.delete()
+        tempLkmFile?.delete()
+    }
+}
+
+fun downloadBoot(
+    url: String,
+    partition: String,
+    lkm: LkmSelection,
+    allowShell: Boolean,
+    enableAdb: Boolean,
+    forceBackup: Boolean,
+    onStdout: (String) -> Unit,
+    onStderr: (String) -> Unit,
+): FlashResult {
+    if (!PARTITION_NAME.matches(partition)) {
+        return FlashResult(-1, "Invalid partition name", false)
     }
 
-    var cmd = "boot-patch"
-
-    cmd += if (bootFile == null) {
-        // no boot.img, use -f to flash
-        " -f"
-    } else {
-        " -b ${bootFile.absolutePath}"
-    }
-
-    if (allowShell) {
-        cmd += " --allow-shell"
-    }
-
-    if (enableAdb) {
-        cmd += " --enable-adbd"
-    }
-
-    if (ota) {
-        cmd += " -u"
-    }
-
+    val bootFile = File(ksuApp.cacheDir, "download-boot.img")
     var lkmFile: File? = null
-    when (lkm) {
-        is LkmSelection.LkmUri -> {
-            lkmFile = with(resolver.openInputStream(lkm.uri)) {
-                val file = File(ksuApp.cacheDir, "kernelsu-tmp-lkm.ko")
-                file.outputStream().use { output ->
-                    this?.copyTo(output)
-                }
+    var channel: DataSourceChannel? = null
+    try {
+        onStdout("- Downloading and extracting boot image")
+        val sourceChannel = DataSourceChannel(newDownloadClient(), url)
+        channel = sourceChannel
+        val magic = readMagic(sourceChannel)
+        val image = ExtractImage(bootFile, onStdout)
 
-                file
+        // ZIP inspection closes its channel, so probe the archive on a second range source.
+        val probeChannel = DataSourceChannel(newDownloadClient(), url)
+        val probedKmi = try {
+            if (magic == "CrAU") {
+                ExtractImage.probePayload(
+                    probeChannel,
+                    withKmi = lkm is LkmSelection.KmiNone,
+                    onProgress = onStdout,
+                ).kmi
+            } else {
+                ExtractImage.probe(
+                    probeChannel,
+                    withKmi = lkm is LkmSelection.KmiNone,
+                    onProgress = onStdout,
+                ).kmi
             }
-            cmd += " -m ${lkmFile.absolutePath}"
+        } finally {
+            probeChannel.close()
         }
 
-        is LkmSelection.KmiString -> {
-            cmd += " --kmi ${lkm.value}"
+        if (magic == "CrAU") {
+            image.consumePayload(sourceChannel, partition)
+        } else {
+            image.consume(sourceChannel, partition)
         }
-        LkmSelection.KmiNone -> {
-            // do nothing
+
+        // Remote images can target a different KMI than the currently running kernel.
+        val autoKmi = if (lkm is LkmSelection.KmiNone) {
+            (probedKmi ?: BootKernelVersion.parseKmiFromBoot(bootFile))?.also {
+                onStdout("- Auto detected KMI: $it")
+            }
+        } else {
+            null
         }
+        if (autoKmi == null && lkm is LkmSelection.KmiNone) {
+            return FlashResult(-1, "Failed to determine KMI from the package", false)
+        }
+
+        lkmFile = writeLkmFile(lkm)
+        var cmd = "${getKsuDaemonPath()} boot-patch -b ${bootFile.absolutePath.shellQuote()}"
+        cmd += bootPatchFlags(allowShell, enableAdb, forceBackup)
+        if (lkmFile != null) {
+            cmd += " -m ${lkmFile.absolutePath.shellQuote()}"
+        } else if (lkm is LkmSelection.KmiString) {
+            cmd += " --kmi ${lkm.value.shellQuote()}"
+        }
+        if (autoKmi != null) cmd += " --kmi ${autoKmi.shellQuote()}"
+        cmd += " --partition ${partition.shellQuote()}"
+        val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        cmd += " -o ${downloadsDir.absolutePath.shellQuote()}"
+
+        val result = flashWithIO(cmd, onStdout, onStderr)
+        return FlashResult(result, false)
+    } catch (e: Exception) {
+        Log.e(TAG, "Failed to download or patch boot image", e)
+        return FlashResult(-1, e.message ?: "Download failed", false)
+    } finally {
+        channel?.close()
+        bootFile.delete()
+        lkmFile?.delete()
     }
+}
 
-    // output dir
-    if (bootFile != null) {
-        val downloadsDir =
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        cmd += " -o $downloadsDir"
+suspend fun probeRemoteBootPartitions(url: String): ProbeResult = withContext(Dispatchers.IO) {
+    val channel = DataSourceChannel(newDownloadClient(), url)
+    try {
+        val magic = readMagic(channel)
+        if (magic == "CrAU") {
+            ExtractImage.probePayload(channel, withKmi = false)
+        } else {
+            ExtractImage.probe(channel, withKmi = false)
+        }
+    } finally {
+        channel.close()
     }
+}
 
-    partition?.let { part ->
-        cmd += " --partition $part"
-    }
+private fun newDownloadClient(): OkHttpClient = ksuApp.okhttpClient.newBuilder()
+    .connectTimeout(10, TimeUnit.SECONDS)
+    .readTimeout(20, TimeUnit.SECONDS)
+    .writeTimeout(20, TimeUnit.SECONDS)
+    .build()
 
-    val result = flashWithIO("${getKsuDaemonPath()} $cmd", onStdout, onStderr)
-    Log.i("KernelSU", "install boot result: ${result.isSuccess}")
-
-    bootFile?.delete()
-    lkmFile?.delete()
-
-    // if boot uri is empty, it is direct install, when success, we should show reboot button
-    val showReboot = bootUri == null && result.isSuccess // we create a temporary val here, to avoid calc showReboot double
-    if (showReboot) { // because we decide do not update ksud when startActivity
-        install() // install ksud here
-    }
-    return FlashResult(result, showReboot)
+private fun readMagic(channel: DataSourceChannel): String {
+    val buffer = ByteBuffer.allocate(4)
+    channel.read(buffer)
+    channel.position(0)
+    return String(buffer.array(), StandardCharsets.ISO_8859_1)
 }
 
 fun reboot(reason: String = "") {

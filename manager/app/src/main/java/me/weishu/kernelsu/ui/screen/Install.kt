@@ -32,11 +32,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
@@ -50,6 +52,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -60,6 +63,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.dropUnlessResumed
+import kotlinx.coroutines.launch
 import com.maxkeppeker.sheets.core.models.base.Header
 import com.maxkeppeker.sheets.core.models.base.rememberUseCaseState
 import com.maxkeppeler.sheets.list.ListDialog
@@ -87,6 +91,7 @@ import me.weishu.kernelsu.ui.util.getDefaultPartition
 import me.weishu.kernelsu.ui.util.getSlotSuffix
 import me.weishu.kernelsu.ui.util.getSupportedKmis
 import me.weishu.kernelsu.ui.util.isAbDevice
+import me.weishu.kernelsu.ui.util.probeRemoteBootPartitions
 import me.weishu.kernelsu.ui.util.rootAvailable
 
 /**
@@ -111,6 +116,13 @@ fun InstallScreen(navigator: DestinationsNavigator) {
     var hasCustomSelected by remember { mutableStateOf(false) }
     var allowShell by remember { mutableStateOf(false) }
     var enableAdb by remember { mutableStateOf(false) }
+    var forceBackup by remember { mutableStateOf(false) }
+    var downloadDialogShown by remember { mutableStateOf(false) }
+    var downloadUrl by remember { mutableStateOf("") }
+    var remotePartitions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var remotePartitionSelectionIndex by remember { mutableIntStateOf(0) }
+    var remoteProbeLoading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     val dpiScale = 1.0f
@@ -124,6 +136,24 @@ fun InstallScreen(navigator: DestinationsNavigator) {
                 return@let
             }
 
+            if (method is InstallMethod.DownloadFile) {
+                val partition = method.partition ?: remotePartitions.getOrNull(remotePartitionSelectionIndex)
+                if (method.url != null && partition != null) {
+                    navigator.navigate(
+                        FlashScreenDestination(
+                            FlashIt.DownloadBoot(
+                                url = method.url,
+                                partition = partition,
+                                lkm = lkmSelection,
+                                allowShell = allowShell,
+                                enableAdb = enableAdb,
+                            )
+                        )
+                    )
+                }
+                return@let
+            }
+
             val isOta = method is InstallMethod.DirectInstallToInactiveSlot
             val partitionSelection = partitionsState.getOrNull(partitionSelectionIndex)
             val flashIt = FlashIt.FlashBoot(
@@ -133,6 +163,7 @@ fun InstallScreen(navigator: DestinationsNavigator) {
                 partition = partitionSelection,
                 allowShell = allowShell,
                 enableAdb = enableAdb,
+                backup = method is InstallMethod.SelectFile && forceBackup,
             )
             navigator.navigate(FlashScreenDestination(flashIt))
         }
@@ -152,6 +183,8 @@ fun InstallScreen(navigator: DestinationsNavigator) {
             is InstallMethod.AnyKernel -> {
                 onInstall()
             }
+
+            is InstallMethod.DownloadFile -> onInstall()
 
             else -> {
                 if (lkmSelection == LkmSelection.KmiNone && currentKmi.isBlank()) {
@@ -222,6 +255,11 @@ fun InstallScreen(navigator: DestinationsNavigator) {
             ) {
                 SelectInstallMethod { method ->
                     installMethod = method
+                    if (method !is InstallMethod.SelectFile) forceBackup = false
+                    if (method is InstallMethod.DownloadFile) {
+                        downloadUrl = method.url.orEmpty()
+                        downloadDialogShown = true
+                    }
                 }
                 val isOta = installMethod is InstallMethod.DirectInstallToInactiveSlot
                 val suffix = produceState(initialValue = "", isOta) {
@@ -237,6 +275,12 @@ fun InstallScreen(navigator: DestinationsNavigator) {
                 val displayPartitions = partitions.map { name ->
                     if (defaultPartition == name) "$name (default)" else name
                 }
+                val isRemoteDownload = installMethod is InstallMethod.DownloadFile
+                val remoteDisplayPartitions = remotePartitions.map { name ->
+                    if (defaultPartition == name) "$name (default)" else name
+                }
+                val selectedPartitions = if (isRemoteDownload) remoteDisplayPartitions else displayPartitions
+                val selectedPartitionIndex = if (isRemoteDownload) remotePartitionSelectionIndex else partitionSelectionIndex
                 val defaultIndex = partitions.indexOf(defaultPartition).takeIf { it >= 0 } ?: 0
                 if (!hasCustomSelected) partitionSelectionIndex = defaultIndex
                 val showOptions = installMethod != null && installMethod !is InstallMethod.AnyKernel
@@ -250,15 +294,22 @@ fun InstallScreen(navigator: DestinationsNavigator) {
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             content = listOf(
                                 {
-                                    if (partitions.isNotEmpty()) {
+                                    if (selectedPartitions.isNotEmpty()) {
                                         ExpressiveDropdownItem(
-                                            enabled = installMethod is InstallMethod.DirectInstall || installMethod is InstallMethod.DirectInstallToInactiveSlot,
-                                            items = displayPartitions,
-                                            selectedIndex = partitionSelectionIndex,
+                                            enabled = isRemoteDownload || installMethod is InstallMethod.DirectInstall || installMethod is InstallMethod.DirectInstallToInactiveSlot,
+                                            items = selectedPartitions,
+                                            selectedIndex = selectedPartitionIndex,
                                             title = "${stringResource(R.string.install_select_partition)} (${suffix})",
                                             onItemSelected = { index ->
-                                                hasCustomSelected = true
-                                                partitionSelectionIndex = index
+                                                if (isRemoteDownload) {
+                                                    remotePartitionSelectionIndex = index
+                                                    (installMethod as? InstallMethod.DownloadFile)?.let { method ->
+                                                        installMethod = method.copy(partition = remotePartitions.getOrNull(index))
+                                                    }
+                                                } else {
+                                                    hasCustomSelected = true
+                                                    partitionSelectionIndex = index
+                                                }
                                             },
                                             icon = Icons.Filled.Edit
                                         )
@@ -279,6 +330,16 @@ fun InstallScreen(navigator: DestinationsNavigator) {
                                         checked = enableAdb,
                                         onCheckedChange = { enableAdb = it }
                                     )
+                                },
+                                {
+                                    if (installMethod is InstallMethod.SelectFile) {
+                                        ExpressiveCheckboxItem(
+                                            title = stringResource(R.string.install_force_backup),
+                                            summary = stringResource(R.string.install_force_backup_summary),
+                                            checked = forceBackup,
+                                            onCheckedChange = { forceBackup = it },
+                                        )
+                                    }
                                 }
                             )
                         )
@@ -312,6 +373,77 @@ fun InstallScreen(navigator: DestinationsNavigator) {
                     enabled = installMethod != null,
                     onClick = { onClickNext() }
                 ) { Text(stringResource(id = R.string.install_next)) }
+
+                if (downloadDialogShown) {
+                    AlertDialog(
+                        onDismissRequest = {
+                            if (!remoteProbeLoading) {
+                                downloadDialogShown = false
+                                installMethod = null
+                            }
+                        },
+                        title = { Text(stringResource(R.string.download_dialog_title)) },
+                        text = {
+                            Column {
+                                Text(stringResource(R.string.download_dialog_msg))
+                                OutlinedTextField(
+                                    value = downloadUrl,
+                                    onValueChange = { downloadUrl = it },
+                                    label = { Text("URL") },
+                                    singleLine = true,
+                                    enabled = !remoteProbeLoading,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                if (remoteProbeLoading) {
+                                    CircularProgressIndicator(modifier = Modifier.padding(top = 16.dp))
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = !remoteProbeLoading && downloadUrl.isNotBlank(),
+                                onClick = {
+                                    val url = downloadUrl.trim()
+                                    remoteProbeLoading = true
+                                    scope.launch {
+                                        try {
+                                            val result = probeRemoteBootPartitions(url)
+                                            if (result.partitions.isEmpty()) {
+                                                Toast.makeText(context, R.string.download_no_boot_partition, Toast.LENGTH_LONG).show()
+                                            } else {
+                                                remotePartitions = result.partitions
+                                                val defaultRemoteIndex = result.partitions.indexOf(defaultPartition).coerceAtLeast(0)
+                                                remotePartitionSelectionIndex = defaultRemoteIndex
+                                                installMethod = InstallMethod.DownloadFile(
+                                                    url = url,
+                                                    partition = result.partitions[defaultRemoteIndex],
+                                                )
+                                                downloadDialogShown = false
+                                            }
+                                        } catch (e: Exception) {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.download_probe_failed, e.message.orEmpty()),
+                                                Toast.LENGTH_LONG,
+                                            ).show()
+                                        } finally {
+                                            remoteProbeLoading = false
+                                        }
+                                    }
+                                },
+                            ) { Text(stringResource(R.string.install_next)) }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                enabled = !remoteProbeLoading,
+                                onClick = {
+                                    downloadDialogShown = false
+                                    installMethod = null
+                                },
+                            ) { Text(stringResource(android.R.string.cancel)) }
+                        },
+                    )
+                }
             }
         }
     }
@@ -340,6 +472,13 @@ sealed class InstallMethod {
         override val summary: String? = null
     ) : InstallMethod()
 
+    data class DownloadFile(
+        val url: String? = null,
+        val partition: String? = null,
+        override val label: Int = R.string.download_file,
+        override val summary: String? = null,
+    ) : InstallMethod()
+
     abstract val label: Int
     open val summary: String? = null
 }
@@ -357,6 +496,7 @@ private fun SelectInstallMethod(onSelected: (InstallMethod) -> Unit = {}) {
         id = R.string.select_file_tip, defaultPartitionName
     )
     val radioOptions = mutableListOf<InstallMethod>()
+    radioOptions.add(InstallMethod.DownloadFile(summary = stringResource(R.string.download_dialog_msg)))
     if (getKernelVersion().isGKI()) {
         radioOptions.add(InstallMethod.SelectFile(summary = selectFileTip))
     }
@@ -428,6 +568,11 @@ private fun SelectInstallMethod(onSelected: (InstallMethod) -> Unit = {}) {
                     putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
                     addCategory(Intent.CATEGORY_OPENABLE)
                 })
+            }
+
+            is InstallMethod.DownloadFile -> {
+                selectedOption = option
+                onSelected(option)
             }
         }
     }
