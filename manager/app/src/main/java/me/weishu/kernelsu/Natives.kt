@@ -47,22 +47,10 @@ object Natives {
     val isLkmBundled: Boolean
         external get
 
-    val lkmVariant: String?
-        external get
-
     val isLateLoadMode: Boolean
         external get
 
     val isManager: Boolean
-        external get
-
-    val hookMode: String
-        external get
-
-    val susfsVersion: String
-        external get
-
-    val driverName: String
         external get
 
     val isPrBuild: Boolean

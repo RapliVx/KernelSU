@@ -6,14 +6,11 @@
 #define KERNELSU_KSU_H
 
 #include <cstdint>
-#include <string>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <utility>
 
 #include "uapi/ksu.h"
-
-constexpr int KSU_GET_LKM_VARIANT = 20000;
 
 uint32_t get_kernel_uapi_version();
 
@@ -29,17 +26,11 @@ bool is_lkm_mode();
 
 bool is_lkm_bundled();
 
-std::string get_lkm_variant();
-
 bool is_late_load_mode();
 
 bool is_manager();
 
 bool is_pr_build();
-
-const char* get_hook_mode(void);
-const char* get_susfs_version(void);
-const char* get_driver_name(void);
 
 using p_key_t = char[KSU_MAX_PACKAGE_NAME];
 

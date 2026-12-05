@@ -64,13 +64,6 @@ Java_me_weishu_kernelsu_Natives_isLkmBundled(JNIEnv *env, jclass clazz) {
 }
 
 extern "C"
-JNIEXPORT jstring JNICALL
-Java_me_weishu_kernelsu_Natives_getLkmVariant(JNIEnv *env, jclass clazz) {
-    const auto variant = get_lkm_variant();
-    return variant.empty() ? nullptr : env->NewStringUTF(variant.c_str());
-}
-
-extern "C"
 JNIEXPORT jboolean JNICALL
 Java_me_weishu_kernelsu_Natives_isLateLoadMode(JNIEnv *env, jclass clazz) {
     return is_late_load_mode();
@@ -86,27 +79,6 @@ extern "C"
 JNIEXPORT jboolean JNICALL
 Java_me_weishu_kernelsu_Natives_isPrBuild(JNIEnv *env, jclass clazz) {
     return is_pr_build();
-}
-
-extern "C"
-JNIEXPORT jstring JNICALL
-Java_me_weishu_kernelsu_Natives_getHookMode(JNIEnv *env, jclass clazz) {
-    const char* mode = get_hook_mode();
-    return env->NewStringUTF(mode);
-}
-
-extern "C"
-JNIEXPORT jstring JNICALL
-Java_me_weishu_kernelsu_Natives_getSusfsVersion(JNIEnv *env, jclass clazz) {
-    const char* version = get_susfs_version();
-    return env->NewStringUTF(version);
-}
-
-extern "C"
-JNIEXPORT jstring JNICALL
-Java_me_weishu_kernelsu_Natives_getDriverName(JNIEnv *env, jclass clazz) {
-    const char* name = get_driver_name();
-    return env->NewStringUTF(name);
 }
 
 static void fillIntArray(JNIEnv *env, jobject list, int *data, int count) {

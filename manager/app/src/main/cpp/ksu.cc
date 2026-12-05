@@ -125,12 +125,6 @@ bool is_lkm_bundled() {
            (info.flags & KSU_GET_INFO_FLAG_BUNDLED) != 0;
 }
 
-std::string get_lkm_variant() {
-    char variant[16] = {};
-    syscall(SYS_reboot, KSU_INSTALL_MAGIC1, KSU_GET_LKM_VARIANT, 0, variant);
-    return std::string(variant, strnlen(variant, sizeof(variant)));
-}
-
 bool is_late_load_mode() {
     auto info = get_info();
     if (info.version > 0) {
@@ -145,35 +139,6 @@ bool is_manager() {
         return (info.flags & KSU_GET_INFO_FLAG_MANAGER) != 0;
     }
     return legacy_get_info().first > 0;
-}
-
-const char* get_hook_mode(void)
-{
-    static struct ksu_hook_type_cmd cmd_new = {0};
-    if (ksuctl(KSU_IOCTL_HOOK_TYPE, &cmd_new) == 0)
-        return cmd_new.hook_type;
-
-    static struct ksu_get_hook_mode_cmd cmd_old = {0};
-    if (ksuctl(KSU_IOCTL_GET_HOOK_MODE, &cmd_old) == 0)
-        return cmd_old.mode;
-
-    return "";
-}
-
-const char* get_susfs_version(void)
-{
-    static struct ksu_susfs_version_cmd cmd = {0};
-    if (ksuctl(KSU_IOCTL_SUSFS_VERSION, &cmd) == 0)
-        return cmd.version;
-    return "";
-}
-
-const char* get_driver_name(void)
-{
-    static struct ksu_driver_name_cmd cmd = {0};
-    if (ksuctl(KSU_IOCTL_DRIVER_NAME, &cmd) == 0)
-        return cmd.name;
-    return "KernelSU";
 }
 
 bool is_pr_build() {
@@ -217,7 +182,7 @@ bool is_su_enabled() {
     if (ksuctl(KSU_IOCTL_GET_FEATURE, &cmd) != 0) {
         return false;
     }
-    if (!cmd.supported) {
+    if (!(cmd.supported & KSU_FEATURE_FLAG_SUPPORTED)) {
         return false;
     }
     return cmd.value != 0;
@@ -236,7 +201,7 @@ bool is_avc_spoof_enabled() {
     if (ksuctl(KSU_IOCTL_GET_FEATURE, &cmd) != 0) {
         return false;
     }
-    if (!cmd.supported) {
+    if (!(cmd.supported & KSU_FEATURE_FLAG_SUPPORTED)) {
         return false;
     }
     return cmd.value != 0;
@@ -249,7 +214,7 @@ static inline bool get_feature(uint32_t feature_id, uint64_t *out_value, bool *o
         return false;
     }
     if (out_value) *out_value = cmd.value;
-    if (out_supported) *out_supported = cmd.supported;
+    if (out_supported) *out_supported = cmd.supported & KSU_FEATURE_FLAG_SUPPORTED;
     return true;
 }
 
