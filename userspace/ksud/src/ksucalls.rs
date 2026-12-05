@@ -202,6 +202,18 @@ pub fn runtime_mode() -> &'static str {
     }
 }
 
+pub fn hook_mode() -> Option<String> {
+    let mut cmd = ksu_uapi::ksu_hook_type_cmd { hook_type: [0; 32] };
+    ksuctl(ksu_uapi::KSU_IOCTL_HOOK_TYPE, &raw mut cmd).ok()?;
+    let bytes = cmd
+        .hook_type
+        .iter()
+        .map(|&byte| byte as u8)
+        .take_while(|&byte| byte != 0)
+        .collect::<Vec<_>>();
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 pub fn ensure_uapi_version_matched() -> anyhow::Result<()> {
     let kernel_uapi = get_info().uapi_version;
     let userspace_uapi = uapi_version();

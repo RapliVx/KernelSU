@@ -756,6 +756,10 @@ pub fn run() -> Result<()> {
                 println!("late_load: {}", ksucalls::is_late_load());
                 println!("runtime_mode: {}", ksucalls::runtime_mode());
                 println!(
+                    "hook_mode: {}",
+                    ksucalls::hook_mode().unwrap_or_else(|| "unknown".to_string())
+                );
+                println!(
                     "pr_build: {}",
                     (info.flags & ksu_uapi::KSU_GET_INFO_FLAG_PR_BUILD) != 0
                 );

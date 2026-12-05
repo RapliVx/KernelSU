@@ -101,6 +101,14 @@ uint32_t get_version() {
     return info.version;
 }
 
+const char* get_hook_mode() {
+    static struct ksu_hook_type_cmd cmd {};
+    if (ksuctl(KSU_IOCTL_HOOK_TYPE, &cmd) < 0) {
+        return "";
+    }
+    return cmd.hook_type;
+}
+
 bool get_allow_list(struct ksu_new_get_allow_list_cmd *cmd) {
     return ksuctl(KSU_IOCTL_NEW_GET_ALLOW_LIST, cmd) == 0;
 }

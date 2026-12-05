@@ -120,6 +120,25 @@ static int do_get_info_legacy(void __user *arg)
     return 0;
 }
 
+static int do_get_hook_type(void __user *arg)
+{
+    struct ksu_hook_type_cmd cmd = {};
+
+#if defined(CONFIG_KSU_HACK_ARM64_BRANCH_LINK)
+    strscpy(cmd.hook_type, "Branch Link", sizeof(cmd.hook_type));
+#elif defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE) || defined(CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER)
+    strscpy(cmd.hook_type, "Syscall", sizeof(cmd.hook_type));
+#elif defined(CONFIG_KSU_KPROBES_KSUD)
+    strscpy(cmd.hook_type, "Hybrid", sizeof(cmd.hook_type));
+#else
+    strscpy(cmd.hook_type, "Manual", sizeof(cmd.hook_type));
+#endif
+    if (copy_to_user(arg, &cmd, sizeof(cmd)))
+        return -EFAULT;
+
+    return 0;
+}
+
 static int do_report_event(void __user *arg)
 {
     static bool services_started = false;
@@ -887,6 +906,12 @@ static const struct ksu_ioctl_cmd_map ksu_ioctl_handlers[] = {
         .name = "GET_INFO_LEGACY",
         .handler = do_get_info_legacy,
         .perm_check = always_allow
+    },
+    {
+        .cmd = KSU_IOCTL_HOOK_TYPE,
+        .name = "HOOK_TYPE",
+        .handler = do_get_hook_type,
+        .perm_check = manager_or_root
     },
     {
         .cmd = KSU_IOCTL_REPORT_EVENT,

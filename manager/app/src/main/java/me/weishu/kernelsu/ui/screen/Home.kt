@@ -190,8 +190,6 @@ fun HomeScreen(navigator: DestinationsNavigator) {
                 val lkmMode = remember(ksuVersion) {
                     ksuVersion?.let { if (kernelVersion.isGKI()) Natives.isLkmMode else null }
                 }
-                val lkmVariant = remember(isManager) { if (isManager) Natives.lkmVariant else null }
-                val driverName = remember(isManager) { if (isManager) runCatching { Natives.driverName }.getOrElse { "" } else "" }
                 val requireNewKernel = remember { Natives.managerUAPIVersion > Natives.kernelUAPIVersion }
                 val isRootAvailable = remember { rootAvailable() }
                 val fullFeatured = remember(isManager, requireNewKernel, isRootAvailable) {
@@ -202,8 +200,6 @@ fun HomeScreen(navigator: DestinationsNavigator) {
                     kernelVersion = kernelVersion,
                     ksuVersion = ksuVersion,
                     lkmMode = lkmMode,
-                    lkmVariant = lkmVariant,
-                    driverName = driverName,
                     fullFeatured = fullFeatured,
                     useClassicLayout = useClassicLayout,
                     onClickInstall = { navigator.navigate(InstallScreenDestination) },
@@ -358,8 +354,6 @@ private fun StatusCard(
     kernelVersion: KernelVersion,
     ksuVersion: Int?,
     lkmMode: Boolean?,
-    lkmVariant: String? = null,
-    driverName: String = "",
     fullFeatured: Boolean?,
     useClassicLayout: Boolean,
     onClickInstall: () -> Unit = {},
@@ -372,12 +366,10 @@ private fun StatusCard(
     val isJailbreak = Natives.isLateLoadMode
     val workingMode = if (isJailbreak) {
         stringResource(R.string.jailbreak_mode)
-    } else if (driverName.isNotEmpty() && driverName != "KernelSU" && driverName != "Not supported") {
-        driverName
     } else {
         when (lkmMode) {
             null -> "Legacy"
-            true -> lkmVariant ?: "LKM"
+            true -> "LKM"
             else -> "GKI"
         }
     }
@@ -698,10 +690,7 @@ private fun InfoCard() {
     val unameRelease = remember { Os.uname().release }
     val unameMachine = remember { Os.uname().machine }
     val selinuxStatus = getSELinuxStatus()
-
-    val hookMode = remember { runCatching { Natives.hookMode }.getOrElse { "" } }
-    val susfsVersion = remember { runCatching { Natives.susfsVersion }.getOrElse { "" } }
-    val driverName = remember { runCatching { Natives.driverName }.getOrElse { "" } }
+    val hookMode = remember { runCatching { Natives.hookMode }.getOrDefault("") }
 
     var expanded by rememberSaveable { mutableStateOf(false) }
     val bottomBarScrollDown = LocalBottomBarScrollDown.current
@@ -762,24 +751,6 @@ private fun InfoCard() {
             }
 
             Column {
-                if (hookMode.isNotEmpty()) {
-                    InfoCardItem(
-                        label = stringResource(id = R.string.hook_mode),
-                        content = hookMode,
-                        icon = Icons.Filled.Link,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                }
-
-                if (susfsVersion.isNotEmpty() && susfsVersion != "Not supported") {
-                    InfoCardItem(
-                        label = "SuSFS Version",
-                        content = susfsVersion,
-                        icon = Icons.Filled.Security,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                }
-
                 val uidText = if (developerOptionsEnabled) " | UID: $myUid" else ""
                 InfoCardItem(
                     label = stringResource(R.string.home_manager_version),
@@ -835,6 +806,16 @@ private fun InfoCard() {
                         content = Build.FINGERPRINT,
                         icon = Icons.Filled.Fingerprint,
                     )
+
+                    if (hookMode.isNotBlank()) {
+                        Spacer(Modifier.height(16.dp))
+
+                        InfoCardItem(
+                            label = stringResource(R.string.hook_mode),
+                            content = hookMode,
+                            icon = Icons.Filled.Link,
+                        )
+                    }
                 }
             }
 
