@@ -105,6 +105,13 @@
     <string name="enable_web_debugging">Debugging WebView</string>
     <string name="enable_web_debugging_summary">Dapat digunakan untuk mendebug antarmuka web (WebUI). Harap aktifkan hanya saat diperlukan.</string>
     <string name="select_file_tip">%1$s image partisi terekomendasi</string>
+    <string name="download_file">Unduh dan tambal image</string>
+    <string name="download_dialog_title">Masukkan URL image</string>
+    <string name="download_dialog_msg">Image OTA lengkap atau image pabrik</string>
+    <string name="download_no_boot_partition">Tidak ada partisi boot, init_boot, atau vendor_boot yang ditemukan di image</string>
+    <string name="download_probe_failed">Gagal memeriksa image: %1$s</string>
+    <string name="install_force_backup">Cadangkan sebagai image bawaan</string>
+    <string name="install_force_backup_summary">Pastikan image boot yang dipilih adalah image bawaan</string>
     <string name="select_kmi">Pilih KMI</string>
     <string name="install_next">Selanjutnya</string>
     <string name="install_inactive_slot_warning">Gawai akan **DIPAKSA** untuk but ke slot nonaktif!
