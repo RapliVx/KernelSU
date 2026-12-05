@@ -73,6 +73,9 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
     // will be blocked by SELinux because its fsec->sid is still u:r:su:s0 instead of u:r:ksu:s0.
     utils::reset_std()?;
 
+    // Late-load inherits the caller's mount namespace, so switch to init's.
+    utils::switch_mnt_ns(1).context("Failed to switch to init mount namespace")?;
+
     utils::umask(0);
 
     if let Err(e) = crate::module_config::clear_all_temp_configs() {
@@ -80,6 +83,8 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
     }
 
     utils::install(None, None).context("Failed to install ksud")?;
+
+    crate::hot_install::clean_trash();
 
     // 5. Handle module updates
     if let Err(e) = handle_updated_modules() {
@@ -104,6 +109,7 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
     }
 
     // 7. Initialize features
+    crate::feature::init_forced_features();
     if let Err(e) = crate::feature::init_features() {
         warn!("init features failed: {e}");
     }
