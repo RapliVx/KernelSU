@@ -64,7 +64,7 @@ static uintptr_t sys_call_table_mpage[sct_slots * 2] __aligned(4096);
 static uintptr_t compat_sys_call_table_mpage[sct_slots * 2] __aligned(4096);
 #endif
 
-static int arm64_adrp_patch(uintptr_t *target_table, uintptr_t insn_addr_start, ptrdiff_t scan_depth, void *new_page, void *new_table)
+static int arm64_adrp_patch(uintptr_t target_table, uintptr_t insn_addr_start, ptrdiff_t scan_depth, void *new_page, void *new_table)
 {
 	uintptr_t insn_p = insn_addr_start;
 	uintptr_t insn_end = insn_addr_start + scan_depth;
@@ -87,8 +87,8 @@ scan:
 	uintptr_t pc_pg = insn_p & ~0xFFFUL; // target, aligned to 4096
 	uintptr_t tgt = pc_pg + (long)aarch64_insn_adrp_get_offset(raw_insn);
 
-	pr_info("%s: tgt: 0x%lx target_table: 0x%lx\n", __func__, tgt, *target_table);
-	if (tgt != (*target_table & ~0xFFFUL))
+	pr_info("%s: tgt: 0x%lx target_table: 0x%lx\n", __func__, tgt, target_table);
+	if (tgt != (target_table & ~0xFFFUL))
 		goto increment;
 
 	/**
@@ -127,78 +127,77 @@ bail:
 		return -ENOENT;	
 	}
 
-	pr_info("%s: target_table: 0x%lx mirror_table: 0x%lx patch_count: %u \n", __func__, *target_table, (uintptr_t)new_table, patched);
-	patch_ptr_slot_kick_cpu((void **)target_table, (void *)new_table);
+	pr_info("%s: target_table: 0x%lx mirror_table: 0x%lx patch_count: %u \n", __func__, target_table, (uintptr_t)new_table, patched);
 	return 0;
 }
 
-static int mirror_syscall_table(const char *native_sym, const char *compat_sym, ptrdiff_t scan_depth)
+static int mirror_one_table(uintptr_t orig_sct, void *mpage, uintptr_t *sct_slot,
+			    const char *const syms[], const ptrdiff_t depths[], size_t count)
 {
-	uintptr_t addr = (uintptr_t)native_sct;
-	uintptr_t base = addr & ~0xFFFUL;
-	uintptr_t offset = addr & 0xFFFUL;
-	void *new_table = (void *)sys_call_table_mpage + offset;
+	if (!orig_sct)
+		return -EINVAL;
 
-	uintptr_t target = kallsyms_lookup_name(native_sym);
-	if (!target)
-		return -ENOENT;
+	uintptr_t base = orig_sct & ~0xFFFUL;
+	uintptr_t offset = orig_sct & 0xFFFUL;
+	void *new_table = mpage + offset;
+	bool any_patched = false;
 
-	if (!!copy_from_kernel_nofault((void *)sys_call_table_mpage, (void *)base, 4096 * 2))
+	if (!!copy_from_kernel_nofault(mpage, (void *)base, 4096 * 2))
 		return -EFAULT;
 
-	pr_info("%s: addr: 0x%lx base: 0x%lx offset: %lu \n", __func__, addr, base, offset);
+	pr_info("%s: addr: 0x%lx base: 0x%lx offset: %lu \n", __func__, orig_sct, base, offset);
 
-	ssize_t new_scan_depth = ksu_get_ksym_size(target, scan_depth);
-	pr_info("%s: target: %s @ 0x%lx sz: %zu\n", __func__, native_sym, target, new_scan_depth);
+	for (size_t i = 0; i < count; i++) {
+		uintptr_t target = kallsyms_lookup_name(syms[i]);
+		if (!target)
+			continue;
 
-	int ret = arm64_adrp_patch((uintptr_t *)&native_sct, target, new_scan_depth, (void *)sys_call_table_mpage, new_table);
-	if (ret)
-		return ret;
+		ssize_t new_scan_depth = ksu_get_ksym_size(target, depths[i]);
+		pr_info("%s: target: %s @ 0x%lx sz: %zu\n", __func__, syms[i], target, new_scan_depth);
 
-	pr_info("%s: sys_call_table mirrored! adrp insn patched!\n", __func__);
+		int ret = arm64_adrp_patch(orig_sct, target, new_scan_depth, mpage, new_table);
+		if (!ret)
+			any_patched = true;
+	}
 
-#if defined(CONFIG_COMPAT)
-	addr = (uintptr_t)compat_sct;
-	base = addr & ~0xFFFUL;
-	offset = addr & 0xFFFUL;
-	new_table = (void *)compat_sys_call_table_mpage + offset;
-
-	target = kallsyms_lookup_name(compat_sym);
-	if (!target)
+	if (!any_patched)
 		return -ENOENT;
 
-	if (!!copy_from_kernel_nofault((void *)compat_sys_call_table_mpage, (void *)base, 4096 * 2))
-		return -EFAULT;
-
-	pr_info("%s: addr: 0x%lx base: 0x%lx offset: %lu \n", __func__, addr, base, offset);
-
-	new_scan_depth = ksu_get_ksym_size(target, scan_depth);
-	pr_info("%s: target: %s @ 0x%lx sz: %zu\n", __func__, compat_sym, target, new_scan_depth);
-
-	ret = arm64_adrp_patch((uintptr_t *)&compat_sct, target, new_scan_depth, (void *)compat_sys_call_table_mpage, new_table);
-	if (ret)
-		return ret;
-
-	pr_info("%s: compat_sys_call_table mirrored! adrp insn patched!\n", __func__);
-#endif
+	patch_ptr_slot_kick_cpu((void **)sct_slot, new_table);
+	pr_info("%s: table mirrored! adrp insn patched!\n", __func__);
 	return 0;
 }
 
 static void try_mirror_syscall_table(void)
 {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 19, 0)
-	int ret = mirror_syscall_table("do_el0_svc", "do_el0_svc_compat", 64 * 4);
-	if (!ret)
-		return;
+	static const char *const native_syms[] = { "do_el0_svc", "el0_svc_handler", "el0_svc" };
+	static const ptrdiff_t native_depths[] = { 64 * 4, 64 * 4, 256 * 4 };
+	mirror_one_table((uintptr_t)native_sct, (void *)sys_call_table_mpage,
+			 (uintptr_t *)&native_sct, native_syms, native_depths,
+			 ARRAY_SIZE(native_syms));
 
-	ret = mirror_syscall_table("el0_svc_handler", "el0_svc_compat_handler", 64 * 4);
-	if (!ret)
-		return;
-
-	// for heavily inlined shit
-	mirror_syscall_table("el0_svc", "el0_svc_compat", 256 * 4);
+#if defined(CONFIG_COMPAT)
+	static const char *const compat_syms[] = { "do_el0_svc_compat", "el0_svc_compat_handler", "el0_svc_compat" };
+	static const ptrdiff_t compat_depths[] = { 64 * 4, 64 * 4, 256 * 4 };
+	mirror_one_table((uintptr_t)compat_sct, (void *)compat_sys_call_table_mpage,
+			 (uintptr_t *)&compat_sct, compat_syms, compat_depths,
+			 ARRAY_SIZE(compat_syms));
+#endif
 #else
-	mirror_syscall_table("el0_svc", "el0_svc_compat", 16 * 4);
+	static const char *const native_syms[] = { "el0_svc" };
+	static const ptrdiff_t native_depths[] = { 16 * 4 };
+	mirror_one_table((uintptr_t)native_sct, (void *)sys_call_table_mpage,
+			 (uintptr_t *)&native_sct, native_syms, native_depths,
+			 ARRAY_SIZE(native_syms));
+
+#if defined(CONFIG_COMPAT)
+	static const char *const compat_syms[] = { "el0_svc_compat" };
+	static const ptrdiff_t compat_depths[] = { 16 * 4 };
+	mirror_one_table((uintptr_t)compat_sct, (void *)compat_sys_call_table_mpage,
+			 (uintptr_t *)&compat_sct, compat_syms, compat_depths,
+			 ARRAY_SIZE(compat_syms));
+#endif
 #endif
 }
 
