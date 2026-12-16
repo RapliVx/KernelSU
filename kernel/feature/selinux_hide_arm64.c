@@ -79,97 +79,26 @@ hook_classic:
 
 static char *sh_simple_transaction_get(struct file *file, const char __user *buf, size_t size)
 {
-	if (unlikely(!ksu_selinux_hide_enabled))
-		goto skip_destroy;
-
-	if (!ksu_is_seccomp_enabled())
-		goto skip_destroy;
-
-	if (current_uid().val < 10000)
-		goto skip_destroy;
-
-#define SEL_CONTEXT 5
-#define SEL_ACCESS 6
-	ino_t ino = file_inode(file)->i_ino;
-
 	char *data = simple_transaction_get(file, buf, size);
+
 	if (IS_ERR(data))
-		return PTR_ERR(data);
+		return data;
+	if (unlikely(!ksu_selinux_hide_enabled) || !ksu_is_seccomp_enabled() ||
+	    current_uid().val < 10000)
+		return data;
+	if (!ksu_should_hide_transaction(file_inode(file)->i_ino, data, size))
+		return data;
 
-	if (ino == SEL_CONTEXT && ksu_should_destroy_context(data, size, true)) {
-		pr_info_ratelimited("selinux_hide: simple_transaction_get: context: destroy: %s \n", data);
-		do_useless_alloc(size);
-		do_useless_alloc(size);
-		do_useless_alloc(size);
-		return ERR_PTR(-EINVAL);
-
-//		replace_after_second_colon(data, size);
-//		do_useless_alloc(size);
-	}
-
-	if (ino == SEL_ACCESS && ksu_should_destroy_context(data, size, false)) {
-		pr_info("selinux_hide: simple_transaction_get: access: destroy: %s \n", data);
-		do_useless_alloc(size);
-		do_useless_alloc(size);
-		do_useless_alloc(size);
-		return ERR_PTR(-EINVAL);
-
-//		replace_after_second_colon(data, size);
-//		do_useless_alloc(size);
-	}
-	return data;
-
-skip_destroy:;
-	return simple_transaction_get(file, buf, size);
+	do_useless_alloc(size);
+	do_useless_alloc(size);
+	do_useless_alloc(size);
+	return ERR_PTR(-EINVAL);
 }
-
-#if 0
-static void sh_simple_transaction_set(struct file *file, size_t n)
-{
-	simple_transaction_set(file, n);
-
-	if (unlikely(!ksu_selinux_hide_enabled))
-		return;
-
-	if (!ksu_is_seccomp_enabled())
-		return;
-
-	if (current_uid().val < 10000)
-		return;
-
-	ino_t ino = file_inode(file)->i_ino;
-	if (ino != SEL_ACCESS)
-		return;
-
-	// simple_transaction_get()
-	struct simple_transaction_argresp *ar = file->private_data;
-	if (!ar)
-		return;
-
-	uint32_t avd_allowed, ff, avd_auditallow, avd_auditdeny, avd_seqno, avd_flags;
-	if (sscanf(ar->data, "%x %x %x %x %u %x", &avd_allowed, &ff, &avd_auditallow, &avd_auditdeny, &avd_seqno, &avd_flags) != 6)
-		return;
-
-	if (IS_ENABLED(CONFIG_KSU_DEBUG))
-		pr_info("ar->data: before: %s \n", ar->data);
-
-	avd_seqno = 1; // simple_transaction_set()
-	ar->size = scnprintf(ar->data, SIMPLE_TRANSACTION_LIMIT, "%x %x %x %x %u %x", avd_allowed, ff, avd_auditallow, avd_auditdeny, avd_seqno, avd_flags);
-
-	if (IS_ENABLED(CONFIG_KSU_DEBUG))
-		pr_info("ar->data: after: %s \n", ar->data);
-}
-#endif // 0
 
 static inline void sh_swap_seqno(struct av_decision *avd)
 {
-	if (unlikely(!ksu_selinux_hide_enabled))
-		return;
-	if (!ksu_is_seccomp_enabled())
-		return;
-	if (current_uid().val < 10000)
-		return;
-	if (!avd)
+	if (unlikely(!ksu_selinux_hide_enabled) || !ksu_is_seccomp_enabled() ||
+	    current_uid().val < 10000 || !avd)
 		return;
 	avd->seqno = 1;
 }
@@ -190,72 +119,40 @@ static void sh_security_compute_av_user(u32 ssid, u32 tsid, u16 tclass, struct a
 
 static void patch_branches_selinux_transaction_write(void)
 {
-	uintptr_t target_callsite = kallsyms_lookup_retry("selinux_transaction_write");
-	uintptr_t symbol_addr = kallsyms_lookup_retry("simple_transaction_get");
-	if (!symbol_addr || !target_callsite)
-		goto hook_classic;
+	uintptr_t transaction_site = kallsyms_lookup_retry("selinux_transaction_write");
+	uintptr_t transaction_get = kallsyms_lookup_retry("simple_transaction_get");
+	uintptr_t trampoline = 0;
+	uintptr_t access_site, compute_av;
+	int ret;
 
-	uintptr_t trampoline = 0x0;
-	int ret = arm64_branch_patch_trampolined_reusable(&trampoline, target_callsite, symbol_addr, (uintptr_t)&sh_simple_transaction_get);
-	pr_info("selinux_hide: hook_site: selinux_transaction_write->simple_transaction_get ret: %d \n", ret);
+	if (!transaction_site || !transaction_get)
+		goto hook_classic;
+	ret = arm64_branch_patch_trampolined_reusable(&trampoline, transaction_site,
+		transaction_get, (uintptr_t)&sh_simple_transaction_get);
+	pr_info("selinux_hide: hook transaction_get ret: %d\n", ret);
 	if (ret)
 		goto hook_classic;
 
-#if 0
-	symbol_addr = kallsyms_lookup_retry("simple_transaction_set");
-	ret = patch_arm64_branches_trampolined(target_callsite, symbol_addr, (uintptr_t)&sh_simple_transaction_set);
-	pr_info("selinux_hide: hook_site: selinux_transaction_write->simple_transaction_set ret: %d \n", ret);
-	if (!ret)
-		return;
+	access_site = kallsyms_lookup_retry("sel_write_access");
+	compute_av = kallsyms_lookup_retry("security_compute_av_user");
+	if (access_site && compute_av) {
+		ret = patch_arm64_branches_trampolined(access_site, compute_av,
+			(uintptr_t)&sh_security_compute_av_user);
+		pr_info("selinux_hide: hook compute_av ret: %d\n", ret);
+		if (!ret)
+			return;
+	}
 
-	/**
-	 * on LTO + CONFIG_MODULES=n this can fail. (EXPORT_SYMBOL becomes useless, compiler inlines simple_transaction_set)
-	 * 
-	 * inline, melted.
-	 * ffffff80104ea128: f100041f     	cmp	x0, #0x1
-	 * ffffff80104ea12c: 54fffdab     	b.lt	0xffffff80104ea0e0 <selinux_transaction_write+0x30>
-	 * ffffff80104ea130: f13fe41f     	cmp	x0, #0xff9
-	 * ffffff80104ea134: 540000c2     	b.hs	0xffffff80104ea14c <selinux_transaction_write+0x9c>
-	 * ffffff80104ea138: f9406688     	ldr	x8, [x20, #0xc8]	// ar = file->private_data; 
-	 * ffffff80104ea13c: d5033bbf     	dmb	ish			// smp_mb()
-	 * ffffff80104ea140: f9000100     	str	x0, [x8]		// ar->size = n;
-	 * ffffff80104ea144: aa1303e0     	mov	x0, x19
-	 * ffffff80104ea148: 17ffffe6     	b	0xffffff80104ea0e0 <selinux_transaction_write+0x30>
-	 * ffffff80104ea14c: d4210000     	brk	#0x800 			// BUG_ON()
-	 * ffffff80104ea150: 14000000     	b	0xffffff80104ea150 <selinux_transaction_write+0xa0>
-	 *
-	 * non-inlined here, as normal.
-	 * ffffff8010470194: f100041f     	cmp	x0, #0x1
-	 * ffffff8010470198: 540000ab     	b.lt	0xffffff80104701ac <selinux_transaction_write+0x8c>
-	 * ffffff801047019c: aa1403e0     	mov	x0, x20
-	 * ffffff80104701a0: 97f8d990     	bl	0xffffff80102a67e0 <simple_transaction_set>
-	 *
-	 * however lets be opportunistic here, we keep the code, maybe we can get lucky
-	 * so if second hook fails, we just gc the first one and fallback to fnptr
-	 */
-#else
-	target_callsite = kallsyms_lookup_retry("sel_write_access");
-	symbol_addr = kallsyms_lookup_retry("security_compute_av_user");
-	if (!symbol_addr || !target_callsite)
-		goto hook_classic;
-
-	ret = patch_arm64_branches_trampolined(target_callsite, symbol_addr, (uintptr_t)&sh_security_compute_av_user);
-	pr_info("selinux_hide: hook_site: sel_write_access->security_compute_av_user ret: %d \n", ret);
-	if (!ret)
+	/* Undo the first hook at its own callsite before installing the fallback. */
+	ret = arm64_b_or_bl_patch(transaction_site, __ksym_size(transaction_site),
+		trampoline ? trampoline : (uintptr_t)&sh_simple_transaction_get,
+		transaction_get);
+	if (ret) {
+		pr_err("selinux_hide: transaction_get rollback failed: %d\n", ret);
 		return;
-#endif
-	symbol_addr = kallsyms_lookup_retry("simple_transaction_get");
-	assume(!!symbol_addr);
-	if (!!trampoline)
-		ret = arm64_b_or_bl_patch(target_callsite, ksu_get_ksym_size(target_callsite, 32 * 4), trampoline, symbol_addr);
-	else
-		ret = arm64_b_or_bl_patch(target_callsite, ksu_get_ksym_size(target_callsite, 32 * 4), (uintptr_t)&sh_simple_transaction_get, symbol_addr);
-	pr_info("selinux_hide: unhook_site: selinux_transaction_write->transaction_get ret: %d \n", ret);
-	if (ret) // uh oh, indeterminate state, just warn and limp on
-		pr_info("selinux_hide: unhook_site: selinux_transaction_write->transaction_get unhook failed! indeterminate state!\n");
+	}
 
 hook_classic:
-	pr_info("selinux_hide: fallback to function pointer hook!\n");
 	ksu_init_hook_transaction_ops_write();
 }
 

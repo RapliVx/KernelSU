@@ -119,104 +119,70 @@ static __always_inline int ksu_hide_setxattr_inline(const char *name, void *valu
 	return 0;
 }
 
-// selinux_transaction_write hijack
 static ssize_t (*selinux_transaction_write_fn)(struct file *file, const char __user *buf, size_t size, loff_t *pos) __read_mostly = nullptr;
+
 static __nocfi ssize_t ksu_selinux_transaction_write(struct file *file, const char __user *buf, size_t size, loff_t *pos)
 {
-	if (unlikely(!ksu_selinux_hide_enabled))
-		goto skip_destroy;
-
-	if (!ksu_is_seccomp_enabled())
-		goto skip_destroy;
-
-	if (current_uid().val < 10000)
-		goto skip_destroy;
-
-#define SEL_CONTEXT 5
-#define SEL_ACCESS 6
 	ino_t ino = file_inode(file)->i_ino;
-	if (ino != SEL_CONTEXT && ino != SEL_ACCESS)
-		goto skip_destroy;
+	struct simple_transaction_argresp *ar;
+	char *request;
+	bool hidden;
+	ssize_t ret;
+	u32 allowed, flags, auditallow, auditdeny, seqno, avd_flags;
 
-	// two cachelines
-	char kbuf[128];
-	size_t len = (size < 128) ? size : 127;
+	if (unlikely(!ksu_selinux_hide_enabled) || !ksu_is_seccomp_enabled() ||
+	    current_uid().val < 10000 ||
+	    (ino != KSU_SEL_CONTEXT_INO && ino != KSU_SEL_ACCESS_INO) ||
+	    size > SIMPLE_TRANSACTION_LIMIT - 1 || file->private_data)
+		return selinux_transaction_write_fn(file, buf, size, pos);
 
-	if (!!copy_from_user(kbuf, buf, len))
-		goto skip_destroy;
-
-	kbuf[len] = '\0';
-	if (ksu_should_destroy_context(kbuf, len, false)) {
-		pr_info_ratelimited("selinux_hide: selinux_transaction_write: destroy: %s \n", kbuf);
-		// buf = (const char __user *)current->mm->start_stack;
-		do_useless_alloc(len);
+	request = memdup_user_nul(buf, size);
+	if (IS_ERR(request))
+		return selinux_transaction_write_fn(file, buf, size, pos);
+	hidden = ksu_should_hide_transaction(ino, request, size);
+	kfree(request);
+	if (hidden) {
+		/* A rejected request must still consume the transaction FD. */
+		request = simple_transaction_get(file, buf, size);
+		if (IS_ERR(request))
+			return PTR_ERR(request);
+		do_useless_alloc(size);
 		return -EINVAL;
 	}
 
-	ssize_t ret = selinux_transaction_write_fn(file, buf, size, pos);
-	if (!(ret > 0))
+	ret = selinux_transaction_write_fn(file, buf, size, pos);
+	if (ret <= 0 || ino != KSU_SEL_ACCESS_INO)
 		return ret;
-
-	if (ino != SEL_ACCESS)
-		return ret;
-
-	// simple_transaction_get()
-	struct simple_transaction_argresp *ar = file->private_data;
+	ar = file->private_data;
 	if (!ar)
 		return ret;
-
-	uint32_t avd_allowed, ff, avd_auditallow, avd_auditdeny, avd_seqno, avd_flags;
-	if (sscanf(ar->data, "%x %x %x %x %u %x", &avd_allowed, &ff, &avd_auditallow, &avd_auditdeny, &avd_seqno, &avd_flags) != 6)
+	if (sscanf(ar->data, "%x %x %x %x %u %x", &allowed, &flags,
+		   &auditallow, &auditdeny, &seqno, &avd_flags) != 6)
 		return ret;
-
-	if (IS_ENABLED(CONFIG_KSU_DEBUG))
-		pr_info("ar->data: before: %s \n", ar->data);
-
-	avd_seqno = 1; // simple_transaction_set()
-	ar->size = scnprintf(ar->data, SIMPLE_TRANSACTION_LIMIT, "%x %x %x %x %u %x", avd_allowed, ff, avd_auditallow, avd_auditdeny, avd_seqno, avd_flags);
-
-	if (IS_ENABLED(CONFIG_KSU_DEBUG))
-		pr_info("ar->data: after: %s \n", ar->data);
-
+	ar->size = scnprintf(ar->data, SIMPLE_TRANSACTION_LIMIT,
+		"%x %x %x %x %u %x", allowed, flags, auditallow, auditdeny, 1U, avd_flags);
 	return ret;
-
-skip_destroy:
-	return selinux_transaction_write_fn(file, buf, size, pos);
 }
 
-static void ksu_init_hook_transaction_ops_write()
+static void ksu_init_hook_transaction_ops_write(void)
 {
 	struct path path;
-	const char *selinux_context = "/sys/fs/selinux/context";
+	struct file_operations *fops;
+	int ret = kern_path("/sys/fs/selinux/context", LOOKUP_FOLLOW, &path);
 
-	int error = kern_path(selinux_context, LOOKUP_FOLLOW, &path);
-	if (error) {
-		pr_info("selinux_hide: kern_path err: %d\n", error);
+	if (ret) {
+		pr_info("selinux_hide: transaction kern_path err: %d\n", ret);
 		return;
 	}
-
-	pr_info("selinux_hide: kern_path %s ok!\n", selinux_context);
-
-	if (!path.dentry)
-		goto bail_out;
-
-	if (!d_inode(path.dentry))
-		goto bail_out;		
-
-	struct file_operations *fops = (struct file_operations *)d_inode(path.dentry)->i_fop;
-	if (!fops)
-		goto bail_out;
-
-	if (!fops->write)
-		goto bail_out;
-
-	pr_info("selinux_hide: found transaction_ops->write at 0x%lx \n", (uintptr_t)fops->write);
+	if (!path.dentry || !d_inode(path.dentry))
+		goto out;
+	fops = (struct file_operations *)d_inode(path.dentry)->i_fop;
+	if (!fops || !fops->write)
+		goto out;
 	selinux_transaction_write_fn = fops->write;
-
-	int ret = patch_ro_slot((uintptr_t)&fops->write, (uintptr_t)ksu_selinux_transaction_write);
+	ret = patch_ro_slot((uintptr_t)&fops->write, (uintptr_t)ksu_selinux_transaction_write);
 	pr_info("selinux_hide: transaction_ops->write hijack ret: %d\n", ret);
-
-bail_out:
+out:
 	path_put(&path);
 }
 

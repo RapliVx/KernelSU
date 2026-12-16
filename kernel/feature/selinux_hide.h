@@ -16,6 +16,11 @@
 #ifndef __KSU_H_SELINUX_HIDE
 #define __KSU_H_SELINUX_HIDE
 
+#include <linux/ctype.h>
+
+#define KSU_SEL_CONTEXT_INO 5
+#define KSU_SEL_ACCESS_INO 6
+
 void ksu_selinux_hide_init();
 void ksu_selinux_hide_exit();
 
@@ -260,6 +265,47 @@ check_rule:
 	}
 } // scope--
 	return false;
+}
+
+/* data has the trailing NUL supplied by simple_transaction_get(). */
+static bool ksu_should_hide_transaction(ino_t ino, char *data, size_t size)
+{
+	size_t len = strnlen(data, size);
+	char *src = data;
+	char *separator;
+	char *tgt;
+	char *end;
+	char saved_separator, saved_end;
+	bool hidden;
+
+	if (ino == KSU_SEL_CONTEXT_INO)
+		return ksu_should_destroy_context(data, len, true);
+	if (ino != KSU_SEL_ACCESS_INO)
+		return false;
+
+	/* sel_write_access() reads two whitespace-delimited contexts, then a class. */
+	while (src < data + len && isspace(*src))
+		src++;
+	separator = src;
+	while (separator < data + len && !isspace(*separator))
+		separator++;
+	tgt = separator;
+	while (tgt < data + len && isspace(*tgt))
+		tgt++;
+	end = tgt;
+	while (end < data + len && !isspace(*end))
+		end++;
+	if (src == separator || tgt == end)
+		return false;
+
+	saved_separator = *separator;
+	saved_end = *end;
+	*separator = ' ';
+	*end = '\0';
+	hidden = ksu_should_destroy_context(src, end - src, false);
+	*end = saved_end;
+	*separator = saved_separator;
+	return hidden;
 }
 
 static __always_inline void replace_after_second_colon(char *str, size_t bound)
