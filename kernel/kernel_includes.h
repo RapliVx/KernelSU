@@ -506,6 +506,10 @@ static inline void kfree_byref(void *buf) { kfree(*(void **)buf); }
  *
  */
 #if defined(CONFIG_KSU_NOPRINTK) && !defined(CONFIG_KSU_DEBUG)
+static inline __printf(1, 2) int ksu_no_printk(const char *fmt, ...)
+{
+	return 0;
+}
 #undef pr_emerg
 #undef pr_alert
 #undef pr_crit
@@ -524,24 +528,24 @@ static inline void kfree_byref(void *buf) { kfree(*(void **)buf); }
 #undef pr_notice_ratelimited
 #undef pr_info_ratelimited
 #undef pr_debug_ratelimited
-#define pr_emerg(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
-#define pr_alert(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
-#define pr_crit(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
-#define pr_err(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
-#define pr_warn(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
-#define pr_notice(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
-#define pr_info(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
-#define pr_debug(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
-#define pr_devel(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
-#define printk(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
-#define pr_emerg_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
-#define pr_alert_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
-#define pr_crit_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
-#define pr_err_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
-#define pr_warn_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
-#define pr_notice_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
-#define pr_info_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
-#define pr_debug_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
+#define pr_emerg(fmt, ...)		ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_alert(fmt, ...)		ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_crit(fmt, ...)		ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_err(fmt, ...)		ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_warn(fmt, ...)		ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_notice(fmt, ...)		ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_info(fmt, ...)		ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_debug(fmt, ...)		ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_devel(fmt, ...)		ksu_no_printk(fmt, ##__VA_ARGS__)
+#define printk(fmt, ...)		ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_emerg_ratelimited(fmt, ...)	ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_alert_ratelimited(fmt, ...)	ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_crit_ratelimited(fmt, ...)	ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_err_ratelimited(fmt, ...)	ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_warn_ratelimited(fmt, ...)	ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_notice_ratelimited(fmt, ...)	ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_info_ratelimited(fmt, ...)	ksu_no_printk(fmt, ##__VA_ARGS__)
+#define pr_debug_ratelimited(fmt, ...)	ksu_no_printk(fmt, ##__VA_ARGS__)
 #else
 // no ratelimit
 #ifdef pr_warn_ratelimited
