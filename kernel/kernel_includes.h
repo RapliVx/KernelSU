@@ -506,23 +506,49 @@ static inline void kfree_byref(void *buf) { kfree(*(void **)buf); }
  *
  */
 #if defined(CONFIG_KSU_NOPRINTK) && !defined(CONFIG_KSU_DEBUG)
-#define pr_emerg(...)	do { } while (0)
-#define pr_alert(...)	do { } while (0)
-#define pr_crit(f...)	do { } while (0)
-#define pr_err(...)	do { } while (0)
-#define pr_warn(...)	do { } while (0)
-#define pr_notice(...)	do { } while (0)
-#define pr_info(...)	do { } while (0)
-#define pr_debug(...)	do { } while (0)
-#define pr_devel(...)	do { } while (0)
-#define printk(...)	do { } while (0)
-#endif // CONFIG_KSU_NOPRINTK && !CONFIG_KSU_DEBUG
-
+#undef pr_emerg
+#undef pr_alert
+#undef pr_crit
+#undef pr_err
+#undef pr_warn
+#undef pr_notice
+#undef pr_info
+#undef pr_debug
+#undef pr_devel
+#undef printk
+#undef pr_emerg_ratelimited
+#undef pr_alert_ratelimited
+#undef pr_crit_ratelimited
+#undef pr_err_ratelimited
+#undef pr_warn_ratelimited
+#undef pr_notice_ratelimited
+#undef pr_info_ratelimited
+#undef pr_debug_ratelimited
+#define pr_emerg(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
+#define pr_alert(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
+#define pr_crit(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
+#define pr_err(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
+#define pr_warn(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
+#define pr_notice(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
+#define pr_info(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
+#define pr_debug(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
+#define pr_devel(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
+#define printk(fmt, ...)		no_printk(fmt, ##__VA_ARGS__)
+#define pr_emerg_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
+#define pr_alert_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
+#define pr_crit_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
+#define pr_err_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
+#define pr_warn_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
+#define pr_notice_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
+#define pr_info_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
+#define pr_debug_ratelimited(fmt, ...)	no_printk(fmt, ##__VA_ARGS__)
+#else
 // no ratelimit
 #ifdef pr_warn_ratelimited
 #undef pr_warn_ratelimited
 #endif
 #define pr_warn_ratelimited pr_warn
+#endif // CONFIG_KSU_NOPRINTK && !CONFIG_KSU_DEBUG
 
 /**
  * disallow usage of old string functions removed on newer linux kernels
